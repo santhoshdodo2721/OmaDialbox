@@ -91,6 +91,9 @@ The plugin requires Omarchy's shell plugin API and OmaDialbox 0.6.25 or newer. I
 
 ### App-managed shortcut
 
+For plugin validation, compatibility checks, and marketplace submission, see
+[plugin publishing instructions](docs/plugin-publishing.md).
+
 After npm installation, the first launch with a supported Omarchy shell connected shows a one-time setup prompt. In that prompt, choose **Left**, **Center**, **Right**, or **No shortcut**. Click the gear icon on the bar to open OmaDialbox. Use the **Bar shortcut settings** gear in the bottom-right corner of the app to move or disable it later. This also works with the npm installation and uses the installed launcher path.
 
 ## Compatibility
