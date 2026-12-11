@@ -102,3 +102,10 @@ OmaDialbox recover
 These commands also work under the original `omarchy-configurator` name. Restore is available from a TTY. When the shell is unavailable, the restored configuration takes effect when it next starts. State lives under `$XDG_STATE_HOME/omarchy-configurator` or `~/.local/state/omarchy-configurator`.
 
 Monitor configuration is read-only. Bar and dock editing covers position and dock auto-hide. Profiles and greetd editing remain future work.
+
+
+## GitHub releases
+
+Set the release version in `package.json`, `pyproject.toml`, `PKGBUILD`, and `omarchy_configurator/__init__.py`, then commit and push the changes to `main`. Push a matching tag such as `v0.6.23`. GitHub Actions builds the bundled npm tarball on Linux x86-64 and adds it and its SHA-256 checksum to the GitHub release.
+
+Download the tarball from [GitHub Releases](https://github.com/santhoshdodo2721/OmaDialbox/releases). In the directory containing the downloaded file, run `npm install --offline ./omadialbox-0.6.23.tgz`, then `npm exec --offline -- OmaDialbox`.

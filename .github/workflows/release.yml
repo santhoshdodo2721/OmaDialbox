@@ -1,0 +1,64 @@
+name: Release OmaDialbox
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check package version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME must match package version v$version."
+            exit 1
+          fi
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+          enable-cache: false
+
+      - name: Fetch the pinned desktop runtime
+        run: |
+          uv pip install --python /usr/bin/python3 --target "$RUNNER_TEMP/qt-wheels" \
+            --only-binary :all: 'PySide6-Essentials==6.12.1'
+
+      - name: Build the offline package
+        run: |
+          mkdir -p dist
+          npm pack --offline --pack-destination dist
+          cd dist
+          sha256sum "omadialbox-$PACKAGE_VERSION.tgz" > "omadialbox-$PACKAGE_VERSION.tgz.sha256"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package="dist/omadialbox-$PACKAGE_VERSION.tgz"
+          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$package" "$package.sha256"
+          else
+            gh release create "$GITHUB_REF_NAME" "$package" "$package.sha256" \
+              --verify-tag --title "OmaDialbox $PACKAGE_VERSION" --generate-notes
+          fi
