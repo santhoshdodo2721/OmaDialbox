@@ -1,36 +1,27 @@
-name: Release OmaDialbox
+name: Publish GitHub npm package
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: github-npm-package
 
 jobs:
-  release:
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
+      packages: write
     steps:
-      - name: Check out the release tag
+      - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Check package version
-        run: |
-          version=$(node -p 'require("./package.json").version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Tag $GITHUB_REF_NAME must match package version v$version."
-            exit 1
-          fi
-          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -46,19 +37,25 @@ jobs:
 
       - name: Build the offline package
         run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const manifest = require('./package.json');
+          manifest.name = '@' + process.env.GITHUB_REPOSITORY_OWNER.toLowerCase() + '/omadialbox';
+          manifest.publishConfig = { registry: 'https://npm.pkg.github.com' };
+          fs.writeFileSync('package.json', JSON.stringify(manifest, null, 2) + '\n');
+          JS
           mkdir -p dist
-          npm pack --offline --pack-destination dist
-          cd dist
-          sha256sum "omadialbox-$PACKAGE_VERSION.tgz" > "omadialbox-$PACKAGE_VERSION.tgz.sha256"
+          artifact=$(npm pack --offline --pack-destination dist --json | node -e '
+            let data = "";
+            process.stdin.on("data", chunk => { data += chunk; });
+            process.stdin.on("end", () => console.log(JSON.parse(data)[0].filename));
+          ')
+          echo "ARTIFACT=dist/$artifact" >> "$GITHUB_ENV"
 
-      - name: Publish GitHub release
+      - name: Publish to GitHub Packages
         env:
-          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ github.token }}
         run: |
-          package="dist/omadialbox-$PACKAGE_VERSION.tgz"
-          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$package" "$package.sha256"
-          else
-            gh release create "$GITHUB_REF_NAME" "$package" "$package.sha256" \
-              --verify-tag --title "OmaDialbox $PACKAGE_VERSION" --generate-notes
-          fi
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/omadialbox.npmrc"
+          printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          npm publish "$ARTIFACT" --registry https://npm.pkg.github.com

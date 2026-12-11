@@ -103,9 +103,17 @@ These commands also work under the original `omarchy-configurator` name. Restore
 
 Monitor configuration is read-only. Bar and dock editing covers position and dock auto-hide. Profiles and greetd editing remain future work.
 
+## GitHub Packages
 
-## GitHub releases
+The **Publish GitHub npm package** workflow publishes `@santhoshdodo2721/omadialbox` with the version from `package.json`. It bundles Qt and PySide6 for offline launch. The unscoped `omadialbox` package name remains available for npmjs.com builds.
 
-Set the release version in `package.json`, `pyproject.toml`, `PKGBUILD`, and `omarchy_configurator/__init__.py`, then commit and push the changes to `main`. Push a matching tag such as `v0.6.23`. GitHub Actions builds the bundled npm tarball on Linux x86-64 and adds it and its SHA-256 checksum to the GitHub release.
+1. Update the version in `package.json`, `pyproject.toml`, `PKGBUILD`, and `omarchy_configurator/__init__.py`, then push the changes to `main`.
+2. Open **Actions → Publish GitHub npm package → Run workflow** and select `main`.
+3. When the run succeeds, open **Packages** in the repository and check the published version.
 
-Download the tarball from [GitHub Releases](https://github.com/santhoshdodo2721/OmaDialbox/releases). In the directory containing the downloaded file, run `npm install --offline ./omadialbox-0.6.23.tgz`, then `npm exec --offline -- OmaDialbox`.
+Each package version can be published once. No Git tag is required. To install from GitHub Packages, [configure npm authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry), then run:
+
+```sh
+npm install @santhoshdodo2721/omadialbox --registry https://npm.pkg.github.com
+npm exec -- OmaDialbox
+```
