@@ -87,7 +87,7 @@ omarchy plugin disable santhoshdodo2721.omadialbox
 omarchy plugin remove santhoshdodo2721.omadialbox
 ```
 
-The plugin requires Omarchy's shell plugin API and a working `OmaDialbox` command on the shell's PATH. It does not install npm or Qt, run install hooks, or change settings automatically. If the app command fails, the widget sends an installation hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
+The plugin requires Omarchy's shell plugin API and OmaDialbox 0.6.25 or newer. Its launcher resolves mise/npm installations before PATH and checks the app version, so an old `/usr/bin/OmaDialbox` cannot silently open instead. It does not install npm or Qt, run install hooks, or change settings automatically. If no current build is found, the widget sends an update hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
 
 ### App-managed shortcut
 
