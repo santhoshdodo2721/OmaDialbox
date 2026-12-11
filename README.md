@@ -78,14 +78,38 @@ npm install -g omadialbox
 omarchy plugin add https://github.com/santhoshdodo2721/OmaDialbox.git --enable
 ```
 
-The plugin appears at the right edge by default; the Omarchy installer may ask for placement. To move, update, disable, or remove it:
+The plugin appears at the right edge by default; the Omarchy installer may ask for placement. Click its gear icon to open the desktop app.
+
+### Update or move the plugin
+
+If the plugin is already installed, update it instead of running `plugin add` again:
 
 ```sh
 omarchy bar move santhoshdodo2721.omadialbox --section left
 omarchy plugin update santhoshdodo2721.omadialbox
+```
+
+### Disable or remove the plugin
+
+Disable the icon while keeping the plugin installed:
+
+```sh
 omarchy plugin disable santhoshdodo2721.omadialbox
+```
+
+Remove the installed plugin:
+
+```sh
 omarchy plugin remove santhoshdodo2721.omadialbox
 ```
+
+If you previously enabled the older app-managed shortcut, remove that separately:
+
+```sh
+omarchy plugin remove local.omadialbox
+```
+
+Run the old-shortcut command only if that plugin is installed. Removing a plugin leaves the desktop app and its snapshots available. To uninstall the global npm app as well, run `npm uninstall -g omadialbox`.
 
 The plugin requires Omarchy's shell plugin API and OmaDialbox 0.6.25 or newer. Its launcher resolves mise/npm installations before PATH and checks the app version, so an old `/usr/bin/OmaDialbox` cannot silently open instead. It does not install npm or Qt, run install hooks, or change settings automatically. If no current build is found, the widget sends an update hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
 
