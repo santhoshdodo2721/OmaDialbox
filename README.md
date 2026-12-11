@@ -17,12 +17,20 @@ npm install omadialbox
 npm exec -- OmaDialbox
 ```
 
-The Linux x86-64 npm package includes Qt and PySide6. npm installs them alongside the app, so the first launch works offline. The app uses the system Python and FFmpeg provided by Omarchy.
+For a system-wide command, install globally and launch with either supported spelling:
+
+```sh
+npm install -g omadialbox
+OmaDialbox
+# or: omadialbox
+```
+
+Version 0.6.24 and newer includes the Linux x86-64 Qt and PySide6 runtime inside the npm package. Installing the package installs that runtime along with the app; there is no separate PySide download or `pip install`. The app uses Omarchy's system Python and FFmpeg. Version 0.6.21 did not bundle Qt; upgrade to 0.6.24 or newer to avoid a separate PySide installation.
 
 To install without registry access, copy the npm tarball to the machine and run:
 
 ```sh
-npm install --offline ./dist/omadialbox-0.6.23.tgz
+npm install --offline ./dist/omadialbox-0.6.24.tgz
 npm exec -- OmaDialbox
 ```
 
@@ -37,7 +45,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.23-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.24-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
@@ -53,7 +61,7 @@ Build the Arch package from source with `makepkg`. For Python development, insta
 
 In **Desktop → Screensaver**, enter your own name or message, choose a design, and review the live layout before applying. Use **Edit text art directly** to paste your own design. **Reduce motion** controls transitions in OmaDialbox. The Desktop animation setting controls Omarchy animations, blur and shadows.
 
-If the command is missing after npm installation, check that `$(npm prefix -g)/bin` is on your PATH. If the desktop is inaccessible, run the recovery CLI from a TTY. To remove the npm installation, use `npm uninstall -g omadialbox`.
+If the global command is missing, check that `$(npm prefix -g)/bin` is on your PATH. For a local install, use `npm exec -- OmaDialbox` from the project directory. If the desktop is inaccessible, run the recovery CLI from a TTY. To remove a global install, use `npm uninstall -g omadialbox`.
 
 ## Omarchy bar shortcut
 
@@ -105,7 +113,7 @@ Monitor configuration is read-only. Bar and dock editing covers position and doc
 
 ## GitHub Packages
 
-The **Publish GitHub npm package** workflow publishes `@santhoshdodo2721/omadialbox` with the version from `package.json`. It bundles Qt and PySide6 for offline launch. The unscoped `omadialbox` package name remains available for npmjs.com builds.
+The **Publish GitHub npm package** workflow reads the version from `package.json`, bundles Qt and PySide6, publishes the GitHub package, and creates a GitHub Release named `v<version>` with the npm tarball attached. It also publishes the unscoped `omadialbox` package to npmjs.com when the repository has an `NPM_TOKEN` Actions secret. The tag and Release are generated from the package version; you do not create or push a tag yourself.
 
 1. Update the version in `package.json`, `pyproject.toml`, `PKGBUILD`, and `omarchy_configurator/__init__.py`, then push the changes to `main`.
 2. Open **Actions → Publish GitHub npm package → Run workflow** and select `main`.

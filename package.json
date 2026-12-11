@@ -1,6 +1,6 @@
 {
   "name": "omadialbox",
-  "version": "0.6.23",
+  "version": "0.6.24",
   "license": "UNLICENSED",
   "description": "Review, apply and recover Omarchy desktop changes",
   "os": [
@@ -10,7 +10,8 @@
     "x64"
   ],
   "bin": {
-    "OmaDialbox": "packaging/npm/OmaDialbox"
+    "OmaDialbox": "packaging/npm/OmaDialbox",
+    "omadialbox": "packaging/npm/OmaDialbox"
   },
   "files": [
     "omarchy_configurator/*.py",
