@@ -47,12 +47,12 @@ class Setting:
 CATALOG = (
     Setting("appearance.wallpaper", "Wallpaper", ("background", "desktop image", "video"),
             "JPEG, PNG, WebP, and Omarchy video formats", "Omarchy shell",
-            "Omarchy 4.5–4.6 on x86-64", "Shipped commands and persisted background link"),
+            "Omarchy 4.x on x86-64 with the supported wallpaper backend", "Shipped commands and persisted background link"),
     Setting("keyboard.shortcuts", "Shortcuts", ("bindings", "keys"), "Effective bindings",
-            "Hyprland", "Omarchy 4.5–4.6 Lua config on x86-64",
+            "Hyprland", "Omarchy 4.x Lua config on x86-64",
             "hyprctl configerrors and effective bindings", reload=True),
     Setting("lock.idle", "Idle timers", ("lock", "screensaver"), "Seconds; 0 disables a timer",
-            "Omarchy shell", "Omarchy 4.5–4.6 on x86-64 with shell.json v1",
+            "Omarchy shell", "Omarchy 4.x on x86-64 with shell.json v1",
             "Shell idle status and on-disk readback", reload=True),
 )
 MEDIA = frozenset(".jpg .jpeg .png .webp .mp4 .m4v .mov .webm .mkv .avi".split())
@@ -225,7 +225,7 @@ class Omarchy:
     def supported_version(self):
         return (
             self.architecture == "x86_64"
-            and re.fullmatch(r"4\.[56]\.\d+(?:-\d+)?", self.version) is not None
+            and re.fullmatch(r"v?4\.\d+\.\d+(?:-\d+)?", self.version.strip()) is not None
         )
 
     def writable(self):
@@ -867,7 +867,7 @@ class Recovery:
 
     def require_writes(self):
         if not self.backend.writable():
-            raise ConfigError("Wallpaper editing requires Omarchy 4.5 or 4.6 on x86-64 and a readable current wallpaper.")
+            raise ConfigError("Wallpaper editing requires Omarchy 4.x on x86-64, the supported wallpaper backend, and a readable current wallpaper.")
 
     def preview(self, source):
         self.require_writes()
@@ -1097,7 +1097,7 @@ class Recovery:
             return self.binding_restore(saved, raw, before)
         if isinstance(saved, ShellFile):
             if not self.backend.supported_version():
-                raise ConfigError("Shell config restore requires Omarchy 4.5 or 4.6 on x86-64.")
+                raise ConfigError("Shell config restore requires Omarchy 4.x on x86-64.")
             raw, before = read_file(self.backend.shell_config)
             data = self.shell_object(saved).read_bytes()
             if hashlib.sha256(data).hexdigest() != saved.sha256:

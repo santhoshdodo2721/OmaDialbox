@@ -75,6 +75,8 @@ After npm installation, the first launch with a supported Omarchy shell connecte
 | Omarchy 4.5, x86-64 | Wallpaper, idle, shortcuts, bar/dock, and recovery | Local sources inspected. Edits and the UI were exercised against isolated fixtures. Live IPC was unavailable in the build sandbox. |
 | Other versions and architectures | Read-only inspection when files and IPC are available | Untested |
 
+Omarchy 4.0.0 and later 4.x releases now pass the version check. Controls remain dependent on detected backend files: shortcut editing requires loaded Lua bindings; idle and bar/dock editing require the compatible Omarchy shell. Legacy Hyprland `.conf`, hypridle, and Waybar editing are not implemented yet. These older installations can open the app and inspect their desktop, but do not yet have full editing coverage. Tests cover version detection from 4.0 through 4.6; real sessions on the older releases remain unverified.
+
 See [Omarchy source notes](OMARCHY-SOURCES.md) for configuration ownership, runtime checks, and the boundaries of current coverage.
 
 ## Shortcuts

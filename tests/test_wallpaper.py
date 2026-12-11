@@ -180,12 +180,22 @@ def test_cross_version_restore_reports_setting_unavailable(desktop):
 
 def test_unavailable_platform_is_read_only(desktop):
     backend, engine, first, second, _ = desktop
-    backend.version = "4.4.0-3"
+    backend.version = "3.9.0-3"
     engine.initialize()
-    with pytest.raises(ConfigError, match="Omarchy 4.5 or 4.6"):
+    with pytest.raises(ConfigError, match="Omarchy 4.x"):
         engine.preview(second)
     assert backend.link.resolve() == first
     assert not engine.state.exists()
+
+
+@pytest.mark.parametrize("version", ["4.0.0", "4.1.0", "4.2.0", "4.3.0", "4.4.0-3", "4.5.0", "4.6.0", "4.10.0", "v4.0.0"])
+def test_four_series_versions_use_detected_backends(desktop, version):
+    backend, engine, _, second, _ = desktop
+    backend.version = version
+    assert backend.supported_version()
+    assert engine.preview(second).version == version
+    backend.bindings_file.unlink(missing_ok=True)
+    assert not backend.bindings_writable()
 
 
 def test_parser_reports_ambiguity(desktop):
@@ -471,7 +481,7 @@ def test_doctor_only_offers_supported_restart(desktop, monkeypatch):
     assert health.inspect_health(backend)[1]
     health.restart_shell(backend)
     assert calls == [(("omarchy", "restart", "shell"), {"timeout": 125})]
-    backend.version = "4.4.0"
+    backend.version = "3.9.0"
     with pytest.raises(ConfigError, match="Restart requires"):
         health.restart_shell(backend)
     assert len(calls) == 1
