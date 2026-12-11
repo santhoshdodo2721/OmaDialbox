@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import tomllib
 import re
+import signal
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, Qt, QTimer
 from PySide6.QtGui import QIcon, QColor, QGuiApplication, QKeySequence, QShortcut
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QPushButton,
-    QProgressBar, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QScrollArea, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from . import __version__, bar_shortcut
@@ -57,12 +58,18 @@ class Window(QMainWindow):
             colors = tomllib.loads((backend.current / "theme/colors.toml").read_text())
             accent = colors.get("accent", "")
         except (OSError, ValueError):
+            colors = {}
             accent = ""
         accent = accent if isinstance(accent, str) else ""
         app = QApplication.instance()
         app.setStyle("Fusion")
-        app.setPalette(application_palette(accent))
-        app.setStyleSheet(stylesheet(accent))
+        self.accent = accent
+        theme_background = colors.get("background", "")
+        background = QColor(theme_background if isinstance(theme_background, str) else "")
+        if not background.isValid():
+            background = app.palette().window().color()
+        self.desktop_appearance = "light" if background.lightnessF() > 0.5 else "dark"
+        self.set_appearance(self.preferences.value("appearance", "desktop"))
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -72,6 +79,12 @@ class Window(QMainWindow):
         header = QHBoxLayout()
         layout.addLayout(header)
         header.addWidget(heading("OmaDialbox", "title"), 1)
+        self.appearance_choice = QComboBox(accessibleName=self.tr("App appearance"))
+        for title, mode in (("Desktop theme", "desktop"), ("Light", "light"), ("Dark", "dark")):
+            self.appearance_choice.addItem(self.tr(title), mode)
+        self.appearance_choice.setCurrentIndex(max(0, self.appearance_choice.findData(self.preferences.value("appearance", "desktop"))))
+        self.appearance_choice.currentIndexChanged.connect(lambda: self.set_appearance(self.appearance_choice.currentData()))
+        header.addWidget(self.appearance_choice)
         self.reduce_motion = QCheckBox(self.tr("Reduce motion"))
         self.reduce_motion.setChecked(not self.motion)
         header.addWidget(self.reduce_motion)
@@ -227,6 +240,9 @@ class Window(QMainWindow):
         controls.addWidget(self.lock_opacity)
         self.lock_preview = ScreenPreview(self.tr("Unlock"))
         lock_layout.addWidget(self.lock_preview, 1)
+        self.lock_contrast = label()
+        self.lock_contrast.setProperty("role", "quiet")
+        lock_layout.addWidget(self.lock_contrast)
         lock_layout.addWidget(label(self.tr("Preview over your current wallpaper")))
         self.lock_opacity.valueChanged.connect(self.update_lock_preview)
         customize = QWidget()
@@ -345,6 +361,14 @@ class Window(QMainWindow):
         self.bar_shortcut_button.clicked.connect(self.choose_bar_shortcut)
         footer.addWidget(refresh)
         footer.addWidget(self.bar_shortcut_button, alignment=Qt.AlignmentFlag.AlignBottom)
+        version_row = QHBoxLayout()
+        version_row.addStretch()
+        self.version_label = label(f"OmaDialbox {__version__}")
+        self.version_label.setProperty("role", "quiet")
+        self.version_label.setAccessibleName(self.tr("Application version") + f" {__version__}")
+        self.version_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        version_row.addWidget(self.version_label)
+        layout.addLayout(version_row)
         self.progress = QProgressBar(minimum=0, maximum=0, textVisible=False)
         self.progress.setAccessibleName(self.tr("Working"))
         self.progress.setFixedHeight(3)
@@ -356,6 +380,14 @@ class Window(QMainWindow):
         QShortcut(QKeySequence("Ctrl+Z"), self).activated.connect(self.undo_change)
         QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.close)
         self.submit(self.startup, self.render, self.tr("Reading desktop configuration…"))
+
+    def set_appearance(self, mode):
+        mode = mode if mode in ("desktop", "light", "dark") else "desktop"
+        effective = self.desktop_appearance if mode == "desktop" else mode
+        app = QApplication.instance()
+        app.setPalette(application_palette(self.accent, effective))
+        app.setStyleSheet(stylesheet(self.accent, effective))
+        self.preferences.setValue("appearance", mode)
 
     def set_motion(self, reduced):
         self.motion = not reduced
@@ -372,7 +404,10 @@ class Window(QMainWindow):
 
     def make_page(self, title):
         page = QWidget()
-        self.pages.addWidget(page)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        self.pages.addWidget(scroll)
         contents = QVBoxLayout(page)
         contents.setContentsMargins(16, 0, 0, 0)
         contents.addWidget(heading(title))
@@ -748,7 +783,8 @@ class Window(QMainWindow):
             self.update_lock_preview()
 
     def pick_lock_color(self, button):
-        selected = QColorDialog.getColor(QColor(button.property("selectedColor")), self, button.accessibleName())
+        selected = QColorDialog.getColor(QColor(button.property("selectedColor")), self, button.accessibleName(),
+                                        options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if selected.isValid():
             self.set_lock_color(button, selected.name())
             self.update_lock_preview()
@@ -766,6 +802,10 @@ class Window(QMainWindow):
             self.lock_preview.panel = background
             self.lock_preview.ink = foreground
             self.lock_preview.update()
+            from .motion import contrast_ratio
+            ratio = contrast_ratio(background, foreground)
+            self.lock_contrast.setText(self.tr("Text contrast: %1:1 — %2. Transparency also depends on the wallpaper.").replace(
+                "%1", f"{ratio:.1f}").replace("%2", self.tr("Good") if ratio >= 4.5 else self.tr("Choose more distinct colors")))
 
     def update_sddm_preview(self, theme):
         theme = self.sddm_theme.currentData() or ""
@@ -1037,5 +1077,22 @@ def run(backend, engine):
     QGuiApplication.setApplicationName("OmaDialbox")
     app = QApplication([])
     window = Window(backend, engine)
+    interrupted = False
+    def request_close(signum, frame):
+        nonlocal interrupted
+        interrupted = True
+    previous_signal = signal.signal(signal.SIGINT, request_close)
+    interrupt_timer = QTimer(app, interval=100)
+    def close_when_idle():
+        if interrupted and window.job is None:
+            active = app.activeModalWidget()
+            if active is not None:
+                active.close()
+            window.close()
+    interrupt_timer.timeout.connect(close_when_idle)
+    interrupt_timer.start()
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        signal.signal(signal.SIGINT, previous_signal)

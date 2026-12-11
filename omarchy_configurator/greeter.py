@@ -5,6 +5,10 @@ PALETTES = {
     "omadialbox-forest": ("Forest", "#0e211b", "#203b30", "#f0faed", "#a9dfb3"),
     "omadialbox-ember": ("Ember", "#2a1718", "#452725", "#fff1e5", "#ffc19e"),
     "omadialbox-paper": ("Paper", "#e8dfcf", "#fff8ed", "#312922", "#795138"),
+    "omadialbox-arctic": ("Arctic", "#dce7ef", "#f7fafc", "#203349", "#215a94"),
+    "omadialbox-slate": ("Slate", "#202734", "#303c4d", "#f0f5ff", "#93bcff"),
+    "omadialbox-plum": ("Plum", "#271d30", "#3b2d48", "#fcf2ff", "#d7b2ef"),
+    "omadialbox-high-contrast": ("High contrast", "#000000", "#101010", "#ffffff", "#ffe568"),
 }
 LOCK_PRESETS = {
     "Midnight": ("#242f47", "#edf3ff", 88),
@@ -12,6 +16,10 @@ LOCK_PRESETS = {
     "Ember": ("#452725", "#fff1e5", 88),
     "Paper": ("#fff8ed", "#312922", 96),
     "Obsidian": ("#101113", "#ffffff", 75),
+    "Arctic": ("#f7fafc", "#203349", 98),
+    "Slate": ("#303c4d", "#f0f5ff", 94),
+    "Plum": ("#3b2d48", "#fcf2ff", 94),
+    "High contrast": ("#000000", "#ffffff", 100),
 }
 
 MAIN_QML = """

@@ -7,18 +7,42 @@ from PySide6.QtGui import QColor, QFontDatabase, QFontMetricsF, QImageReader, QP
 from PySide6.QtWidgets import QLabel, QStackedWidget, QWidget
 
 
+def relative_luminance(value):
+    color = QColor(value)
+    channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+                for c in (color.redF(), color.greenF(), color.blueF())]
+    return sum(a * b for a, b in zip(channels, (0.2126, 0.7152, 0.0722)))
+
+
+def contrast_ratio(first, second):
+    low, high = sorted((relative_luminance(first), relative_luminance(second)))
+    return (high + 0.05) / (low + 0.05)
+
+
 def accent_colors(accent):
     color = QColor(accent)
     if not color.isValid():
         color = QColor("#bde395")
-    channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-                for c in (color.redF(), color.greenF(), color.blueF())]
-    luminance = sum(a * b for a, b in zip(channels, (0.2126, 0.7152, 0.0722)))
+    color.setAlpha(255)
+    luminance = relative_luminance(color)
     ink = "#000000" if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) else "#ffffff"
     return color, ink
 
 
-def application_palette(accent=""):
+LIGHT_COLORS = {
+    "#24231f": "#f0f2f5", "#f1eee5": "#202733", "#2d2b25": "#ffffff",
+    "#353229": "#e5e9f0", "#37342b": "#e5e9f0", "#bdb8aa": "#526070",
+    "#b4d2ff": "#174e9c", "#dbbcff": "#623e91", "#aaa599": "#667080",
+    "#464238": "#8995a5", "#514c40": "#8995a5", "#c9d6cb": "#315c47",
+    "#484337": "#d5dde9", "#202a2b": "#c7d3e3", "#e5f1e5": "#202733",
+    "#ffd4cf": "#8e2525", "#a9564d": "#a33434", "#472f2c": "#ffe8e8",
+    "#2a2823": "#e8ebef", "#394040": "#b5beca", "#929db6": "#667080",
+    "#1c1b18": "#e7ebf1", "#ffffff": "#202733", "#2b3736": "#d5dde9",
+    "#273131": "#f0f3f7",
+}
+
+
+def application_palette(accent="", mode="dark"):
     color, ink = accent_colors(accent)
     palette = QPalette()
     roles = {"Window": "#24231f", "WindowText": "#f1eee5", "Base": "#2d2b25",
@@ -28,15 +52,18 @@ def application_palette(accent=""):
              "Link": "#b4d2ff", "LinkVisited": "#dbbcff"}
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
         for role, value in roles.items():
+            if mode == "light" and role not in ("Highlight", "HighlightedText"):
+                value = LIGHT_COLORS.get(value, value)
             palette.setColor(group, getattr(QPalette.ColorRole, role), QColor(value))
     for role in ("Text", "WindowText", "ButtonText"):
-        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor("#aaa599"))
+        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor("#667080" if mode == "light" else "#aaa599"))
     return palette
 
 
-def stylesheet(accent):
+def stylesheet(accent, mode="dark"):
     color, ink = accent_colors(accent)
-    return f"""
+    # Map surface tokens before inserting accent colors, including white accents.
+    text = """
     QMainWindow, QDialog {{ background: #24231f; }}
     QWidget {{ color: #f1eee5; font-size: 14px; }}
     QAbstractItemView {{ background: #2d2b25; alternate-background-color: #353229;
@@ -47,15 +74,20 @@ def stylesheet(accent):
     QMenu::item:selected {{ background: {color.name()}; color: {ink}; }}
     QPlainTextEdit {{ background: #2d2b25; color: #f1eee5; }}
     QLabel[role="title"] {{ font-size: 18px; font-weight: 700; }}
-    QLabel[role="heading"] {{ font-size: 32px; font-weight: 600; }}
+    QLabel[role="heading"] {{ font-size: 26px; font-weight: 600; }}
     QLabel[role="quiet"] {{ color: #bdb8aa; }}
     QLabel[role="status"] {{ color: #c9d6cb; }}
     QLineEdit, QTextEdit, QComboBox, QSpinBox, QListWidget {{
         background: #2d2b25; border: 1px solid #464238; padding: 8px; border-radius: 2px;
         selection-background-color: {color.name()}; selection-color: {ink};
     }}
+    QLineEdit, QTextEdit, QPlainTextEdit {{ placeholder-text-color: #bdb8aa; }}
+    QCheckBox {{ spacing: 8px; }}
+    QCheckBox::indicator {{ width: 14px; height: 14px; background: #2d2b25; border: 1px solid #bdb8aa; }}
+    QCheckBox::indicator:checked {{ background: {color.name()}; border: 3px solid #bdb8aa; }}
+    QCheckBox::indicator:focus {{ border-color: {focus}; }}
     QLineEdit:focus, QTextEdit:focus, QListWidget:focus, QComboBox:focus, QSpinBox:focus {{
-        border-color: {color.name()};
+        border: 2px solid {focus};
     }}
     QListWidget {{ padding: 5px; outline: 0; }}
     QListWidget::item {{ padding: 12px 10px; border-radius: 0; }}
@@ -66,7 +98,7 @@ def stylesheet(accent):
     }}
     QPushButton#barShortcutButton {{ padding: 0; font-size: 13px; }}
     QPushButton:hover {{ background: #484337; border-color: {color.name()}; }}
-    QPushButton:focus {{ border-color: {color.name()}; }}
+    QPushButton:focus {{ border: 2px solid {focus}; }}
     QPushButton:pressed {{ background: #202a2b; }}
     QPushButton[role="primary"] {{ background: {color.name()}; color: {ink}; font-weight: 600; }}
     QPushButton[role="primary"]:hover {{ border-color: #e5f1e5; }}
@@ -94,7 +126,16 @@ def stylesheet(accent):
     QTableWidget::item {{ padding: 4px 8px; }}
     QTableWidget::item:selected {{ background: {color.name()}; color: {ink}; }}
     QHeaderView::section {{ background: #353229; color: #f1eee5; padding: 7px; border: 0; }}
+    QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
+    QToolButton {{ background: #37342b; color: #f1eee5; border: 1px solid #514c40; padding: 5px; }}
+    QToolButton:focus {{ border: 2px solid {focus}; }}
+    QComboBox QAbstractItemView {{ background: #2d2b25; color: #f1eee5; }}
     """
+    if mode == "light":
+        import re
+        text = re.sub(r"#[0-9a-f]{6}", lambda match: LIGHT_COLORS.get(match[0], match[0]), text)
+    return text.replace("{color.name()}", color.name()).replace("{ink}", ink).replace(
+        "{focus}", "#245da9" if mode == "light" else "#9dc1ff").replace("{{", "{").replace("}}", "}")
 
 
 class SlidingPages(QStackedWidget):

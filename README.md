@@ -8,9 +8,20 @@ OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, a
 
 ## Install and launch
 
+Version 0.6.26 adds Desktop/Light/Dark app appearance, consistent file and color
+dialogs, scrolling settings pages, and an always-visible version label in the
+bottom-right corner. Lock and SDDM selectors include Arctic, Slate, Plum, and
+High contrast presets. The lock preview reports text contrast; transparent
+backgrounds also depend on the wallpaper beneath them. Ctrl+C requests a clean
+close after any active operation finishes.
+
 ### npm
 
 Install locally and launch from the same directory:
+
+Run these installation commands from a directory outside the OmaDialbox source
+repository. Installing the published app inside its own source directory can add
+a self-dependency; the package build rejects that configuration.
 
 ```sh
 npm install omadialbox
@@ -30,7 +41,7 @@ The npm package bundles Qt and PySide6. Installing the archive installs the GUI 
 To install without registry access, copy the bundled npm tarball and run:
 
 ```sh
-npm install --offline ./dist/omadialbox-0.6.25.tgz
+npm install --offline ./dist/omadialbox-0.6.26.tgz
 npm exec -- OmaDialbox
 ```
 
@@ -45,7 +56,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.25-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.26-1-any.pkg.tar.zst
 OmaDialbox
 ```
 

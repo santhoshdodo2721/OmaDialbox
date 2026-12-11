@@ -2,6 +2,7 @@
 import base64
 import csv
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -55,6 +56,10 @@ def slim_runtime(target):
 
 
 root = Path(__file__).resolve().parent
+manifest = json.loads((root.parents[1] / "package.json").read_text())
+for group in ("dependencies", "devDependencies", "optionalDependencies"):
+    if "omadialbox" in manifest.get(group, {}):
+        raise SystemExit("Remove the omadialbox self-dependency before packing. Install the app outside its source directory.")
 cache = Path(os.environ.get("UV_CACHE_DIR", Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "uv"))
 with tempfile.TemporaryDirectory(dir=root) as stage:
     target = Path(stage) / "runtime"
