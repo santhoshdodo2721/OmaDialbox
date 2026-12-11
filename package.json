@@ -24,7 +24,8 @@
   ],
   "scripts": {
     "bundle-runtime": "python packaging/npm/bundle-runtime.py",
-    "prepack": "npm run bundle-runtime"
+    "prepack": "npm run bundle-runtime",
+    "publish:npm": "npm publish ./dist/omadialbox-0.6.24.tgz --registry=https://registry.npmjs.org/ --access=public --fetch-retries=0 --fetch-timeout=300000 --loglevel=http"
   },
   "repository": {
     "type": "git",

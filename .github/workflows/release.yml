@@ -65,13 +65,27 @@ jobs:
           echo "public_artifact=$GITHUB_WORKSPACE/dist/$public_artifact" >> "$GITHUB_OUTPUT"
           echo "github_artifact=$GITHUB_WORKSPACE/dist/$github_artifact" >> "$GITHUB_OUTPUT"
 
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.build.outputs.version }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${{ steps.build.outputs.public_artifact }}" --clobber
+          else
+            gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" \
+              --target main \
+              --title "OmaDialbox ${{ steps.build.outputs.version }}" \
+              --generate-notes
+          fi
+
       - name: Publish to GitHub Packages
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}
         run: |
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/omadialbox-github.npmrc"
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          npm publish "${{ steps.build.outputs.github_artifact }}" --registry https://npm.pkg.github.com
+          npm publish "${{ steps.build.outputs.github_artifact }}" --registry https://npm.pkg.github.com --fetch-retries=0 --fetch-timeout=300000 --loglevel=http
 
       - name: Check npmjs publishing secret
         id: npm_token
@@ -91,18 +105,4 @@ jobs:
         run: |
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/omadialbox-npmjs.npmrc"
           printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          npm publish "${{ steps.build.outputs.public_artifact }}" --registry https://registry.npmjs.org/ --access public
-
-      - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="v${{ steps.build.outputs.version }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${{ steps.build.outputs.public_artifact }}" --clobber
-          else
-            gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" \
-              --target main \
-              --title "OmaDialbox ${{ steps.build.outputs.version }}" \
-              --generate-notes
-          fi
+          npm publish "${{ steps.build.outputs.public_artifact }}" --registry https://registry.npmjs.org/ --access public --fetch-retries=0 --fetch-timeout=300000 --loglevel=http
