@@ -15,6 +15,21 @@ High contrast presets. The lock preview reports text contrast; transparent
 backgrounds also depend on the wallpaper beneath them. Ctrl+C requests a clean
 close after any active operation finishes.
 
+The appearance selector includes Midnight, Forest, Plum, Amber, Paper, Arctic,
+and High contrast, plus Desktop/Light/Dark and an imported desktop palette.
+Theme changes fade briefly when motion is enabled. These app themes are built
+in and work offline.
+
+Open **Themes** to inspect installed desktop palettes or explicitly load the
+[official community catalogue](https://omarchy.org/themes/). Review a GitHub
+repository before downloading it; downloads add a new theme directory and
+refuse to overwrite an existing one. No repository content is executed or
+applied by downloading. Use the palette within OmaDialbox, or open Omarchy's
+native theme picker for a desktop-wide switch. Native desktop theme switching
+is outside OmaDialbox's setting snapshots. The app does not fetch catalogues or
+theme images automatically. Only public HTTPS GitHub repositories are supported
+by the in-app downloader; other catalogue repositories can be opened externally.
+
 ### npm
 
 Install locally and launch from the same directory:
@@ -36,7 +51,7 @@ OmaDialbox
 # or: omadialbox
 ```
 
-The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The archive is approximately 54 MB.
+The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The 0.6.26 archive is approximately 39.4 MB; unused Qt development tools and QML/PDF plugins are excluded while Widgets, supported image formats, and desktop platform plugins remain bundled.
 
 To install without registry access, copy the bundled npm tarball and run:
 

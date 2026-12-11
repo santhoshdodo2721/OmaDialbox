@@ -22,9 +22,11 @@ from .appearance import AppearancePlan, sddm_preview_asset
 from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
 from .greeter import LOCK_PRESETS, PALETTES
 from .health import format_report, inspect_health, restart_shell
-from .motion import LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
+from .motion import APPEARANCE_PRESETS, LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
 from .shortcut_editor import ShortcutEditor
+from .theme_browser import ThemeBrowser
+from .themes import community_themes, download_theme, installed_themes, repository
 
 
 def label(text=""):
@@ -80,8 +82,8 @@ class Window(QMainWindow):
         layout.addLayout(header)
         header.addWidget(heading("OmaDialbox", "title"), 1)
         self.appearance_choice = QComboBox(accessibleName=self.tr("App appearance"))
-        for title, mode in (("Desktop theme", "desktop"), ("Light", "light"), ("Dark", "dark")):
-            self.appearance_choice.addItem(self.tr(title), mode)
+        for key, (title, _, _) in APPEARANCE_PRESETS.items():
+            self.appearance_choice.addItem(self.tr(title), key)
         self.appearance_choice.setCurrentIndex(max(0, self.appearance_choice.findData(self.preferences.value("appearance", "desktop"))))
         self.appearance_choice.currentIndexChanged.connect(lambda: self.set_appearance(self.appearance_choice.currentData()))
         header.addWidget(self.appearance_choice)
@@ -105,7 +107,7 @@ class Window(QMainWindow):
         self.navigation = QListWidget()
         self.navigation.setObjectName("settingsNavigation")
         self.navigation.addItems([entry.label for entry in CATALOG] + [
-            self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"),
+            self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"), self.tr("Themes"),
         ])
         for index, icon in enumerate(("preferences-desktop-wallpaper", "input-keyboard",
                                       "chronometer", "preferences-desktop-panel", "video-display",
@@ -341,6 +343,17 @@ class Window(QMainWindow):
         health_actions.addWidget(self.health_restart)
         self.pages.currentChanged.connect(self.check_health_on_open)
 
+        themes_page = self.make_page(self.tr("Themes"))
+        self.theme_browser = ThemeBrowser()
+        themes_page.addWidget(self.theme_browser, 1)
+        self.theme_browser.refresh_requested.connect(self.load_installed_themes)
+        self.theme_browser.community_requested.connect(lambda: self.submit(
+            community_themes, self.show_theme_collection, self.tr("Loading the official theme catalogue…")))
+        self.theme_browser.download_requested.connect(self.review_theme_download)
+        self.theme_browser.palette_requested.connect(self.use_theme_palette)
+        self.theme_browser.picker_requested.connect(self.open_theme_picker)
+        self.pages.currentChanged.connect(lambda index: self.load_installed_themes() if index == 7 else None)
+
         footer = QHBoxLayout()
         layout.addLayout(footer)
         self.status = label()
@@ -382,19 +395,100 @@ class Window(QMainWindow):
         self.submit(self.startup, self.render, self.tr("Reading desktop configuration…"))
 
     def set_appearance(self, mode):
-        mode = mode if mode in ("desktop", "light", "dark") else "desktop"
-        effective = self.desktop_appearance if mode == "desktop" else mode
+        mode = mode if mode in APPEARANCE_PRESETS else "desktop"
+        _, effective, accent = APPEARANCE_PRESETS[mode]
+        if mode == "imported":
+            effective = "light" if self.preferences.value("importedMode", "dark") == "light" else "dark"
+            accent = self.preferences.value("importedAccent", self.accent)
+            accent = accent if isinstance(accent, str) else self.accent
+        effective = self.desktop_appearance if effective == "desktop" else effective
+        accent = self.accent if accent is None else accent
+        if getattr(self, "theme_cover", None) is not None:
+            self.theme_cover.hide()
+            self.theme_cover.deleteLater()
+            self.theme_cover = None
+        outgoing = self.grab() if self.isVisible() and self.motion else None
         app = QApplication.instance()
-        app.setPalette(application_palette(self.accent, effective))
-        app.setStyleSheet(stylesheet(self.accent, effective))
+        app.setPalette(application_palette(accent, effective))
+        app.setStyleSheet(stylesheet(accent, effective))
         self.preferences.setValue("appearance", mode)
+        if outgoing is not None:
+            self.theme_cover = QLabel(self)
+            self.theme_cover.setPixmap(outgoing)
+            self.theme_cover.resize(self.size())
+            self.theme_cover.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            effect = QGraphicsOpacityEffect(self.theme_cover)
+            self.theme_cover.setGraphicsEffect(effect)
+            animation = QPropertyAnimation(effect, b"opacity", self.theme_cover)
+            animation.setDuration(180)
+            animation.setStartValue(1.0)
+            animation.setEndValue(0.0)
+            animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            cover = self.theme_cover
+            animation.finished.connect(cover.hide)
+            self.theme_animation = animation
+            cover.show()
+            animation.start()
+
+    def load_installed_themes(self):
+        self.submit(lambda: installed_themes(self.backend), self.show_theme_collection,
+                    self.tr("Reading installed themes…"))
+
+    def show_theme_collection(self, themes):
+        self.theme_browser.load(themes)
+        self.status.setText(self.tr("%1 themes available. Downloads happen only when requested.").replace("%1", str(len(themes))))
+
+    def review_theme_download(self, url):
+        try:
+            url, slug = repository(url)
+        except ValueError as error:
+            self.status.setText(str(error))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("Download desktop theme"))
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label(self.tr("Download theme files from:") + "\n" + url))
+        layout.addWidget(label(self.tr("Destination:") + "\n" + str(self.backend.config / "omarchy/themes" / slug)))
+        layout.addWidget(label(self.tr("This adds a new theme without applying it. Existing theme directories are preserved. Internet is required; repository content is not executed.")))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        install = buttons.addButton(self.tr("Download theme"), QDialogButtonBox.ButtonRole.AcceptRole)
+        install.setProperty("role", "primary")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            def downloaded(theme):
+                self.status.setText(self.tr("Theme downloaded. Use its palette here or open Omarchy’s theme picker."))
+                self.load_installed_themes()
+            self.submit(lambda: download_theme(self.backend, url), downloaded,
+                        self.tr("Downloading theme assets…"))
+
+    def use_theme_palette(self, theme):
+        self.preferences.setValue("importedMode", "light" if QColor(theme.background).lightnessF() > 0.5 else "dark")
+        self.preferences.setValue("importedAccent", theme.accent)
+        if self.appearance_choice.currentData() == "imported":
+            self.set_appearance("imported")
+        else:
+            self.appearance_choice.setCurrentIndex(self.appearance_choice.findData("imported"))
+        self.status.setText(self.tr("Palette applied to OmaDialbox. Desktop settings are unchanged."))
+
+    def open_theme_picker(self):
+        from .core import command
+        self.submit(lambda: command("omarchy", "menu", "summon", "appearance.theme"),
+                    lambda result: self.status.setText(self.tr("Choose a desktop theme in Omarchy’s picker. Desktop theme switches are managed by Omarchy, outside this app’s snapshots.")),
+                    self.tr("Opening Omarchy theme picker…"))
 
     def set_motion(self, reduced):
         self.motion = not reduced
         self.pages.motion = self.image.motion = self.motion
         self.placement.motion = self.motion
+        self.theme_browser.preview.motion = self.motion
         self.preferences.setValue("reduceMotion", reduced)
         if reduced:
+            if getattr(self, "theme_animation", None) is not None:
+                self.theme_animation.stop()
+            if getattr(self, "theme_cover", None) is not None:
+                self.theme_cover.hide()
             self.pages.clear_transition()
             self.image.animation.stop()
             self.image.update_opacity(1.0)

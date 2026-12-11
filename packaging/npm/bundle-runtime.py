@@ -15,10 +15,14 @@ def slim_runtime(target):
     pyside = target / "PySide6"
     qt = pyside / "Qt"
     plugins = {"platforms", "platformthemes", "platforminputcontexts", "imageformats",
-               "iconengines", "vectorimageformats", "wayland-decoration-client",
+               "iconengines", "wayland-decoration-client",
                "wayland-graphics-integration-client", "wayland-shell-integration",
                "xcbglintegrations", "egldeviceintegrations"}
     bindings = {"QtCore", "QtGui", "QtWidgets"}
+    # Widgets uses the ordinary image and input plugins, not Qt Quick or PDF.
+    for unused in (qt / "plugins/platforminputcontexts/libqtvirtualkeyboardplugin.so",
+                   qt / "plugins/imageformats/libqpdf.so"):
+        unused.unlink(missing_ok=True)
     roots = []
     for binding in pyside.glob("Qt*.abi3.so"):
         if binding.name.split(".")[0] in bindings:
@@ -53,6 +57,12 @@ def slim_runtime(target):
             stub.unlink()
     for folder in ("qml", "metatypes", "libexec"):
         shutil.rmtree(qt / folder, ignore_errors=True)
+    for name in ("assistant", "designer", "linguist", "lrelease", "lupdate",
+                 "qmlformat", "qmllint", "qmlls", "svgtoqml"):
+        (pyside / name).unlink(missing_ok=True)
+    for prefix in ("assistant_", "designer_", "linguist_", "qtdeclarative_", "qt_help_"):
+        for translation in (qt / "translations").glob(prefix + "*.qm"):
+            translation.unlink()
 
 
 root = Path(__file__).resolve().parent

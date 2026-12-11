@@ -41,6 +41,53 @@ LIGHT_COLORS = {
     "#273131": "#f0f3f7",
 }
 
+# label, surface palette, accent; None inherits the desktop accent.
+APPEARANCE_PRESETS = {
+    "desktop": ("Desktop theme", "desktop", None),
+    "light": ("Light", "light", "#245da9"),
+    "dark": ("Dark", "dark", "#a9c5ef"),
+    "midnight": ("Midnight", "midnight", "#9dbbff"),
+    "forest": ("Forest", "forest", "#a5d2ab"),
+    "plum": ("Plum", "plum", "#deb2f3"),
+    "amber": ("Amber", "amber", "#f1c476"),
+    "paper": ("Paper", "paper", "#875322"),
+    "arctic": ("Arctic", "arctic", "#145f8c"),
+    "contrast": ("High contrast", "contrast", "#ffff00"),
+    "imported": ("Imported desktop palette", "dark", None),
+}
+SURFACES = {
+    # window, input, raised, ink, muted, edge, sidebar
+    "dark": ("#171b20", "#20262e", "#2c3540", "#f1f5f9", "#b5c1ce", "#718299", "#11151a"),
+    "midnight": ("#171d2b", "#20293a", "#29354a", "#eff4ff", "#b9c6db", "#7287a8", "#111723"),
+    "forest": ("#17251f", "#20342a", "#2d4838", "#eff8ef", "#bed0bf", "#779980", "#101c16"),
+    "plum": ("#28202e", "#352a3e", "#463650", "#fbf1ff", "#d5c1de", "#a28aad", "#1e1724"),
+    "amber": ("#29221b", "#362c21", "#493a2a", "#fff4e3", "#d5c3a8", "#a78a62", "#1e1913"),
+    "paper": ("#f2ede3", "#fffcf5", "#e6ddcd", "#352b20", "#675b4a", "#9b8d79", "#e8e0d2"),
+    "arctic": ("#edf4f7", "#ffffff", "#dce9ef", "#193444", "#476270", "#819ca9", "#dfeaf0"),
+    "contrast": ("#000000", "#000000", "#202020", "#ffffff", "#dddddd", "#ffffff", "#000000"),
+}
+
+
+def light_appearance(mode):
+    return mode in ("light", "paper", "arctic")
+
+
+def surface_colors(mode):
+    mapping = dict(LIGHT_COLORS) if light_appearance(mode) else {}
+    if mode in SURFACES:
+        window, base, raised, ink, muted, edge, sidebar = SURFACES[mode]
+        mapping.update({"#24231f": window, "#2d2b25": base, "#353229": raised,
+                        "#37342b": raised, "#f1eee5": ink, "#bdb8aa": muted,
+                        "#aaa599": muted, "#929db6": muted, "#464238": edge,
+                        "#514c40": edge, "#394040": edge, "#1c1b18": sidebar,
+                        "#2a2823": raised, "#273131": raised, "#484337": raised,
+                        "#202a2b": base, "#2b3736": raised})
+        if light_appearance(mode):
+            mapping["#ffffff"] = ink
+        if mode == "contrast":
+            mapping.update({"#c9d6cb": "#ffffff", "#b4d2ff": "#9dd9ff", "#dbbcff": "#edbbff"})
+    return mapping
+
 
 def application_palette(accent="", mode="dark"):
     color, ink = accent_colors(accent)
@@ -52,11 +99,11 @@ def application_palette(accent="", mode="dark"):
              "Link": "#b4d2ff", "LinkVisited": "#dbbcff"}
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
         for role, value in roles.items():
-            if mode == "light" and role not in ("Highlight", "HighlightedText"):
-                value = LIGHT_COLORS.get(value, value)
+            if role not in ("Highlight", "HighlightedText"):
+                value = surface_colors(mode).get(value, value)
             palette.setColor(group, getattr(QPalette.ColorRole, role), QColor(value))
     for role in ("Text", "WindowText", "ButtonText"):
-        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor("#667080" if mode == "light" else "#aaa599"))
+        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor(surface_colors(mode).get("#aaa599", "#aaa599")))
     return palette
 
 
@@ -78,7 +125,7 @@ def stylesheet(accent, mode="dark"):
     QLabel[role="quiet"] {{ color: #bdb8aa; }}
     QLabel[role="status"] {{ color: #c9d6cb; }}
     QLineEdit, QTextEdit, QComboBox, QSpinBox, QListWidget {{
-        background: #2d2b25; border: 1px solid #464238; padding: 8px; border-radius: 2px;
+        background: #2d2b25; border: 1px solid #464238; padding: 8px; border-radius: 5px;
         selection-background-color: {color.name()}; selection-color: {ink};
     }}
     QLineEdit, QTextEdit, QPlainTextEdit {{ placeholder-text-color: #bdb8aa; }}
@@ -94,7 +141,7 @@ def stylesheet(accent, mode="dark"):
     QListWidget::item:hover {{ background: #353229; }}
     QListWidget::item:selected {{ background: {color.name()}; color: {ink}; }}
     QPushButton {{
-        background: #37342b; border: 1px solid #514c40; border-radius: 2px; padding: 9px 14px;
+        background: #37342b; border: 1px solid #514c40; border-radius: 7px; padding: 9px 14px;
     }}
     QPushButton#barShortcutButton {{ padding: 0; font-size: 13px; }}
     QPushButton:hover {{ background: #484337; border-color: {color.name()}; }}
@@ -108,7 +155,7 @@ def stylesheet(accent, mode="dark"):
         background: #2a2823; border-color: #394040; color: #929db6;
     }}
     QWidget#settingsSidebar {{
-        background: #1c1b18; border: 1px solid #464238; border-radius: 0;
+        background: #1c1b18; border: 1px solid #464238; border-radius: 10px;
     }}
     QWidget#commandBar {{ border-top: 1px solid #464238; }}
     QListWidget#settingsNavigation {{ background: transparent; border: 0; padding: 0; }}
@@ -131,11 +178,11 @@ def stylesheet(accent, mode="dark"):
     QToolButton:focus {{ border: 2px solid {focus}; }}
     QComboBox QAbstractItemView {{ background: #2d2b25; color: #f1eee5; }}
     """
-    if mode == "light":
+    if surface_colors(mode):
         import re
-        text = re.sub(r"#[0-9a-f]{6}", lambda match: LIGHT_COLORS.get(match[0], match[0]), text)
+        text = re.sub(r"#[0-9a-f]{6}", lambda match: surface_colors(mode).get(match[0], match[0]), text)
     return text.replace("{color.name()}", color.name()).replace("{ink}", ink).replace(
-        "{focus}", "#245da9" if mode == "light" else "#9dc1ff").replace("{{", "{").replace("}}", "}")
+        "{focus}", "#245da9" if light_appearance(mode) else "#ffff00" if mode == "contrast" else "#9dc1ff").replace("{{", "{").replace("}}", "}")
 
 
 class SlidingPages(QStackedWidget):

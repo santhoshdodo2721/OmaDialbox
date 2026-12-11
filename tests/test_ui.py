@@ -9,7 +9,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication, QFileDialog
 from omarchy_configurator.greeter import LOCK_PRESETS, PALETTES
-from omarchy_configurator.motion import application_palette, contrast_ratio, stylesheet
+from omarchy_configurator.motion import APPEARANCE_PRESETS, application_palette, contrast_ratio, stylesheet
 
 
 @pytest.fixture(scope="module")
@@ -17,7 +17,7 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("mode", ["light", "dark", "midnight", "forest", "plum", "amber", "paper", "arctic", "contrast"])
 @pytest.mark.parametrize("accent", ["#ffffff", "#000000", "#ffff00", "#0050ff", "#ff0080", "invalid"])
 def test_dialog_palette_remains_readable(app, mode, accent):
     app.setStyle("Fusion")
@@ -45,13 +45,16 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     from omarchy_configurator import gui, __version__
     from PySide6.QtWidgets import QScrollArea
     class Preferences:
+        def __init__(self):
+            self.values = {}
         def value(self, key, fallback, **kwargs):
-            return fallback
-        def setValue(self, *args):
-            pass
+            return self.values.get(key, fallback)
+        def setValue(self, key, value):
+            self.values[key] = value
     monkeypatch.setattr(gui, "QSettings", lambda *args: Preferences())
     monkeypatch.setattr(gui.Window, "submit", lambda *args: None)
     window = gui.Window(SimpleNamespace(current=tmp_path, home=tmp_path), object())
+    window.set_motion(True)  # Capture settled themes without transition overlays.
     window.resize(850, 650)
     for mode in ("light", "dark"):
         window.appearance_choice.setCurrentIndex(window.appearance_choice.findData(mode))
@@ -60,6 +63,13 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
         assert window.version_label.text() == f"OmaDialbox {__version__}"
         assert isinstance(window.pages.currentWidget(), QScrollArea)
         window.grab().save(f"/tmp/omadialbox-next-{mode}.png")
+    from omarchy_configurator.themes import Theme
+    window.theme_browser.load([Theme("Ocean", "ocean", path=tmp_path)])
+    window.pages.setCurrentIndex(7)
+    window.theme_browser.use_palette.click()
+    app.processEvents()
+    assert window.appearance_choice.currentData() == "imported"
+    window.grab().save("/tmp/omadialbox-next-themes.png")
     window.close()
     for _, _, panel, ink, _ in PALETTES.values():
         assert contrast_ratio(panel, ink) >= 4.5
