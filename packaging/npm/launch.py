@@ -32,6 +32,14 @@ if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
     runtime = Path(__file__).resolve().parent / "runtime"
     if runtime.is_dir():
         sys.path.insert(0, str(runtime))
+    else:
+        try:
+            from PySide6 import QtWidgets
+        except ImportError as error:
+            print("OmaDialbox needs a working system PySide6 for the GUI.", file=sys.stderr)
+            print(f"Qt import failed: {error}", file=sys.stderr)
+            print("Install the Omarchy pyside6 package or use the standalone OmaDialbox tarball.", file=sys.stderr)
+            raise SystemExit(1) from error
     try:
         package = runtime.parents[2] / "package.json"
         installed = package.stat()

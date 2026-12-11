@@ -17,7 +17,9 @@ npm install -g omadialbox
 OmaDialbox
 ```
 
-The Linux x86-64 package includes PySide6 Essentials and Qt for offline launch. It uses Omarchy’s Python and FFmpeg. To install from a local copy without registry access, run `npm install --offline -g ./dist/omadialbox-0.6.20.tgz` and launch `OmaDialbox`.
+The lightweight npm package targets Linux x86-64 and uses Omarchy’s Python, PySide6, and FFmpeg. Install the system GUI dependency if needed with `sudo pacman -S pyside6`. Once the dependency is available, the app runs offline.
+
+For an offline installation with Qt bundled, use the standalone tarball `dist/omadialbox-0.6.21-standalone.tgz` with `npm install --offline -g`. Both builds use the `OmaDialbox` command.
 
 Open **Desktop → Screensaver** to preview your current art, enter your name or message, choose its design, and review the desktop animation toggle. Omarchy uses random effects for the screensaver itself. The desktop toggle controls animations, blur and shadows.
 
@@ -30,7 +32,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.20-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.21-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
