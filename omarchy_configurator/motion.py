@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QVariantAnimation, Qt
-from PySide6.QtGui import QColor, QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFontDatabase, QFontMetricsF, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QLabel, QStackedWidget, QWidget
 
 
@@ -13,27 +13,27 @@ def stylesheet(accent):
         color = QColor("#bde395")
     ink = "#111812" if color.lightnessF() > 0.47 else "#ffffff"
     return f"""
-    QMainWindow, QDialog {{ background: #1b2123; }}
-    QWidget {{ color: #ecf1ed; font-size: 14px; }}
-    QLabel[role="title"] {{ font-size: 30px; font-weight: 650; }}
-    QLabel[role="heading"] {{ font-size: 25px; font-weight: 600; }}
-    QLabel[role="quiet"] {{ color: #a8b7b1; }}
+    QMainWindow, QDialog {{ background: #24231f; }}
+    QWidget {{ color: #f1eee5; font-size: 14px; }}
+    QLabel[role="title"] {{ font-size: 18px; font-weight: 700; }}
+    QLabel[role="heading"] {{ font-size: 32px; font-weight: 600; }}
+    QLabel[role="quiet"] {{ color: #bdb8aa; }}
     QLabel[role="status"] {{ color: #c9d6cb; }}
     QLineEdit, QTextEdit, QComboBox, QSpinBox, QListWidget {{
-        background: #232c2d; border: 1px solid #394645; padding: 8px; border-radius: 4px;
+        background: #2d2b25; border: 1px solid #464238; padding: 8px; border-radius: 2px;
         selection-background-color: {color.name()}; selection-color: {ink};
     }}
     QLineEdit:focus, QTextEdit:focus, QListWidget:focus, QComboBox:focus, QSpinBox:focus {{
         border-color: {color.name()};
     }}
     QListWidget {{ padding: 5px; outline: 0; }}
-    QListWidget::item {{ padding: 12px 10px; border-radius: 3px; }}
-    QListWidget::item:hover {{ background: #303d3d; }}
+    QListWidget::item {{ padding: 12px 10px; border-radius: 0; }}
+    QListWidget::item:hover {{ background: #353229; }}
     QListWidget::item:selected {{ background: {color.name()}; color: {ink}; }}
     QPushButton {{
-        background: #283333; border: 1px solid #41514e; border-radius: 4px; padding: 9px 14px;
+        background: #37342b; border: 1px solid #514c40; border-radius: 2px; padding: 9px 14px;
     }}
-    QPushButton:hover {{ background: #344444; border-color: {color.name()}; }}
+    QPushButton:hover {{ background: #484337; border-color: {color.name()}; }}
     QPushButton:focus {{ border-color: {color.name()}; }}
     QPushButton:pressed {{ background: #202a2b; }}
     QPushButton[role="primary"] {{ background: {color.name()}; color: {ink}; font-weight: 600; }}
@@ -41,14 +41,27 @@ def stylesheet(accent):
     QPushButton[role="danger"] {{ color: #ffd4cf; border-color: #a9564d; }}
     QPushButton[role="danger"]:hover {{ background: #472f2c; }}
     QPushButton:disabled, QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled {{
-        background: #252b2c; border-color: #394040; color: #899692;
+        background: #2a2823; border-color: #394040; color: #929db6;
     }}
+    QWidget#settingsSidebar {{
+        background: #1c1b18; border: 1px solid #464238; border-radius: 0;
+    }}
+    QWidget#commandBar {{ border-top: 1px solid #464238; }}
+    QListWidget#settingsNavigation {{ background: transparent; border: 0; padding: 0; }}
+    QListWidget#settingsNavigation::item {{ border: 1px solid transparent; border-radius: 0; padding: 9px; }}
+    QListWidget#settingsNavigation::item:selected {{
+        background: #37342b; color: #ffffff; border-left: 3px solid {color.name()};
+    }}
+    QTabWidget::pane {{ background: #1c1b18; border: 1px solid #464238; border-radius: 0; }}
+    QTabBar::tab {{ background: #2d2b25; color: #bdb8aa; padding: 8px 13px; margin-right: 3px;
+                   border-bottom: 2px solid transparent; }}
+    QTabBar::tab:selected, QTabBar::tab:focus {{ color: #ffffff; border-bottom-color: {color.name()}; }}
     QProgressBar {{ background: #2b3736; border: 0; max-height: 3px; }}
     QProgressBar::chunk {{ background: {color.name()}; }}
-    QTableWidget {{ background: #232c2d; alternate-background-color: #273131; border: 1px solid #394645; gridline-color: #394645; }}
+    QTableWidget {{ background: #2d2b25; alternate-background-color: #273131; border: 1px solid #464238; gridline-color: #464238; }}
     QTableWidget::item {{ padding: 4px 8px; }}
     QTableWidget::item:selected {{ background: {color.name()}; color: {ink}; }}
-    QHeaderView::section {{ background: #303d3d; color: #ecf1ed; padding: 7px; border: 0; }}
+    QHeaderView::section {{ background: #353229; color: #f1eee5; padding: 7px; border: 0; }}
     """
 
 
@@ -264,3 +277,36 @@ class ScreenPreview(WallpaperView):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(field, 4, 4)
         painter.drawText(field, Qt.AlignmentFlag.AlignCenter, self.field_text)
+
+
+class ScreensaverPreview(QWidget):
+    """Fit the user's plain text art into a miniature screensaver."""
+
+    def __init__(self):
+        super().__init__()
+        self.art = ""
+        self.setMinimumHeight(110)
+        self.setAccessibleName(self.tr("Screensaver preview"))
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        font.setPixelSize(18)
+        self.setFont(font)
+
+    def set_art(self, art):
+        self.art = art.expandtabs(8).rstrip("\n")
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#070a09"))
+        if not self.art:
+            return
+        lines = self.art.split("\n")
+        metrics = QFontMetricsF(self.font())
+        width = max(1, max(metrics.horizontalAdvance(line) for line in lines))
+        height = metrics.lineSpacing() * len(lines)
+        scale = min(2, max(1, self.width() - 24) / width, max(1, self.height() - 16) / height)
+        painter.translate((self.width() - width * scale) / 2, (self.height() - height * scale) / 2)
+        painter.scale(scale, scale)
+        painter.setPen(QColor("#ecf1ed"))
+        for row, line in enumerate(lines):
+            painter.drawText(QPoint(0, round(metrics.ascent() + row * metrics.lineSpacing())), line)

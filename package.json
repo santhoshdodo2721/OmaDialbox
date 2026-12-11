@@ -1,10 +1,14 @@
 {
   "name": "omadialbox",
-  "version": "0.6.9",
+  "version": "0.6.13",
   "license": "UNLICENSED",
   "description": "Review, apply and recover Omarchy desktop changes",
-  "os": ["linux"],
-  "cpu": ["x64"],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
   "bin": {
     "OmaDialbox": "packaging/npm/OmaDialbox"
   },
@@ -13,6 +17,15 @@
     "packaging/npm/OmaDialbox",
     "packaging/npm/launch.py",
     "packaging/omarchy-configurator.desktop",
-    "OMARCHY-SOURCES.md"
-  ]
+    "OMARCHY-SOURCES.md",
+    "packaging/npm/runtime",
+    "docs/screenshot.png"
+  ],
+  "scripts": {
+    "prepack": "python packaging/npm/bundle-runtime.py"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/santhoshdodo2721/OmaDialbox.git"
+  }
 }

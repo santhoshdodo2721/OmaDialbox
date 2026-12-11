@@ -12,7 +12,7 @@ import tempfile
 import time
 import tomllib
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import fcntl
@@ -211,6 +211,7 @@ class Omarchy:
         self.shell_config = self.home / ".config/omarchy/shell.json"
         self.bindings_file = self.home / ".config/hypr/bindings.lua"
         self.lock_style = self.home / ".config/omarchy/shell.toml"
+        self.screensaver_text = self.home / ".config/omarchy/branding/screensaver.txt"
         self.system = Path("/")
         self.sddm_file = self.system / "etc/sddm.conf"
         self.sddm_themes = self.system / "usr/share/sddm/themes"
@@ -320,8 +321,43 @@ class Omarchy:
         except (OSError, UnicodeError):
             return False
 
+    def screensaver_writable(self):
+        if not self.supported_version():
+            return False
+        path = self.screensaver_text
+        try:
+            for parent in (path.parent.parent, path.parent):
+                if parent.exists() and (parent.is_symlink() or not parent.is_dir()):
+                    return False
+            if path.is_symlink():
+                return False
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def animations_enabled():
+        try:
+            result = subprocess.run(("omarchy-hyprland-toggle-enabled", "no-animations"), capture_output=True,
+                                    text=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode in (0, 1):
+            return result.returncode == 1
+        return None
+
+    @staticmethod
+    def set_animations_enabled(enabled):
+        if type(enabled) is not bool:
+            raise ConfigError("Choose whether Omarchy animations should be on or off.")
+        command("omarchy", "toggle", "animations", "on" if enabled else "off")
+        if Omarchy.animations_enabled() is not enabled:
+            raise ConfigError("Omarchy did not confirm the requested animation setting.")
+
     def appearance_status(self, login):
         result = {"sddm_theme": None, "sddm_themes": (), "lock_style": {}, "lock_writable": self.lock_writable(), "shell_text_size": 12,
+                  "screensaver_text": "", "screensaver_writable": self.screensaver_writable(),
+                  "animations_enabled": self.animations_enabled(),
                   "sddm_writable": False, "appearance_error": ""}
         try:
             if login == "sddm":
@@ -339,13 +375,22 @@ class Omarchy:
                         size = style.get("font", {}).get("base-size")
                         if type(size) is int:
                             result["shell_text_size"] = size
+            raw, _ = read_appearance(self.screensaver_text, "screensaver")
+            if raw is not None:
+                result["screensaver_text"] = raw.decode("utf-8")
         except (OSError, ValueError, TypeError) as exc:
             result["appearance_error"] = str(exc)
         return result
 
+    def appearance_state(self, path, kind):
+        raw, state = read_appearance(path, kind)
+        if kind == "screensaver":
+            state = replace(state, animations=self.animations_enabled())
+        return raw, state
+
     def switch_appearance(self, plan):
         kind = plan.before.appearance
-        if read_appearance(plan.path, kind)[1] != plan.before:
+        if self.appearance_state(plan.path, kind)[1] != plan.before:
             raise ConfigError(f"{plan.path.name} changed since review.")
         if kind == "sddm":
             if not self.sddm_writable():
@@ -354,11 +399,24 @@ class Omarchy:
                     plan.before.sha256 or "-", plan.after.override if plan.after.override is not None else "-",
                     timeout=125)
         else:
-            if not self.lock_writable():
+            if kind == "screensaver":
+                if not self.screensaver_writable():
+                    raise ConfigError("Screensaver branding is unavailable on this Omarchy setup.")
+                plan.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                replace_regular(plan.path, plan.data if plan.after.sha256 is not None else None,
+                                plan.after.mode)
+            elif not self.lock_writable():
                 raise ConfigError("The lock appearance override is unavailable.")
-            plan.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            replace_regular(plan.path, plan.data if plan.after.sha256 is not None else None, plan.after.mode)
-        if read_appearance(plan.path, kind)[1] != plan.after:
+            else:
+                plan.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                replace_regular(plan.path, plan.data if plan.after.sha256 is not None else None,
+                                plan.after.mode)
+            if plan.after.animations is not None and plan.before.animations != plan.after.animations:
+                self.set_animations_enabled(plan.after.animations)
+        observed = self.appearance_state(plan.path, kind)[1]
+        if plan.after.animations is None:
+            observed = replace(observed, animations=None)
+        if observed != plan.after:
             raise ConfigError(f"{plan.path.name} on disk does not match the review.")
 
     def live(self):
@@ -694,7 +752,7 @@ class Recovery:
 
     def snapshot_config(self, db, name, raw, value, retained):
         if isinstance(value, AppearanceFile):
-            area = "SDDM theme" if value.appearance == "sddm" else "Desktop appearance" if value.appearance == "desktop" else "Lock appearance"
+            area = "Screensaver" if value.appearance == "screensaver" else "SDDM theme" if value.appearance == "sddm" else "Desktop appearance" if value.appearance == "desktop" else "Lock appearance"
             if value.appearance == "sddm" or value.sha256 is None:
                 return self.record_snapshot(db, name, value, area, {"setting": value.appearance}, retained)
         destination = self.shell_object(value)
@@ -765,7 +823,7 @@ class Recovery:
     def discard_config_copy(self, db, value):
         if isinstance(value, AppearanceFile) and value.appearance != "sddm" and value.sha256:
             if not db.execute(
-                """SELECT 1 FROM snapshots WHERE json_extract(wallpaper, '$.appearance') IN ('lock', 'desktop')
+                """SELECT 1 FROM snapshots WHERE json_extract(wallpaper, '$.appearance') IN ('lock', 'desktop', 'screensaver')
                    AND json_extract(wallpaper, '$.sha256') = ? LIMIT 1""", (value.sha256,)
             ).fetchone():
                 try:
@@ -979,6 +1037,26 @@ class Recovery:
         return self.appearance_plan(path, raw, before, data, after, "Apply",
                                     "Current lock style", f"{background} background, {text} text, {opacity}% opacity")
 
+    def preview_screensaver(self, text, animations_enabled):
+        if not self.backend.screensaver_writable():
+            raise ConfigError("Screensaver branding is unavailable on this Omarchy setup.")
+        if not isinstance(text, str) or "\x00" in text or len(text.encode("utf-8")) > 100_000:
+            raise ConfigError("Screensaver text must be valid UTF-8 and no larger than 100 KB.")
+        current_animations = self.backend.animations_enabled()
+        if animations_enabled is not None and current_animations is None:
+            raise ConfigError("Omarchy cannot report whether desktop animations are enabled.")
+        if animations_enabled is not None and type(animations_enabled) is not bool:
+            raise ConfigError("Choose whether Omarchy animations should be on or off.")
+        path = self.backend.screensaver_text
+        raw, before = read_appearance(path, "screensaver")
+        before = AppearanceFile("screensaver", before.sha256, before.mode,
+                                animations=current_animations)
+        data = text.encode("utf-8")
+        after = AppearanceFile("screensaver", sha(data), before.mode,
+                               animations=animations_enabled)
+        return self.appearance_plan(path, raw, before, data, after, "Apply",
+                                    "Current screensaver", "Updated screensaver and animation setting")
+
     def appearance_plan(self, path, raw, before, data, after, operation, before_label, after_label):
         diff = "".join(difflib.unified_diff((raw or b"").decode().splitlines(keepends=True),
                                             data.decode().splitlines(keepends=True),
@@ -992,7 +1070,13 @@ class Recovery:
         data = self.shell_object(saved).read_bytes() if saved.sha256 is not None else b""
         if saved.sha256 is not None and sha(data) != saved.sha256:
             raise ConfigError("The archived lock appearance file is damaged.")
-        return self.appearance_plan(self.backend.lock_style, raw, before, data, saved,
+        path = self.backend.screensaver_text if saved.appearance == "screensaver" else self.backend.lock_style
+        if saved.appearance == "screensaver":
+            animations = self.backend.animations_enabled()
+            if saved.animations is not None and animations is None:
+                raise ConfigError("Omarchy cannot report whether desktop animations are enabled.")
+            before = AppearanceFile("screensaver", before.sha256, before.mode, animations=animations)
+        return self.appearance_plan(path, raw, before, data, saved,
                                     "Restore", "Current shell appearance", "Snapshot shell appearance")
 
     def restore_preview(self, ident):
@@ -1001,7 +1085,9 @@ class Recovery:
         if version != self.backend.version:
             raise ConfigError(f"This snapshot requires Omarchy {version}.")
         if isinstance(saved, AppearanceFile):
-            path = self.backend.sddm_file if saved.appearance == "sddm" else self.backend.lock_style
+            path = (self.backend.sddm_file if saved.appearance == "sddm" else
+                    self.backend.screensaver_text if saved.appearance == "screensaver" else
+                    self.backend.lock_style)
             raw, before = read_appearance(path, saved.appearance)
             return self.appearance_restore(saved, raw, before)
         if isinstance(saved, BindingFile):
@@ -1032,10 +1118,13 @@ class Recovery:
         if isinstance(previous, AppearanceFile):
             if version != self.backend.version:
                 raise ConfigError(f"Interrupted appearance change. Snapshot {ident} requires Omarchy {version}.")
-            path = self.backend.sddm_file if previous.appearance == "sddm" else self.backend.lock_style
-            raw, current = read_appearance(path, previous.appearance)
+            path = (self.backend.screensaver_text if previous.appearance == "screensaver" else
+                    self.backend.sddm_file if previous.appearance == "sddm" else self.backend.lock_style)
+            raw, current = self.backend.appearance_state(path, previous.appearance)
             desired = AppearanceFile(**json.loads(desired_json))
-            if current not in (previous, desired):
+            if current not in (previous, desired) and not (previous.appearance == "screensaver"
+                    and replace(current, animations=desired.animations) == desired
+                    and current.animations == previous.animations):
                 raise ConfigError(f"{path.name} changed externally. Review snapshot {ident} before recovering.")
             if current != previous:
                 self.backend.switch_appearance(self.appearance_restore(previous, raw, current))
@@ -1165,12 +1254,12 @@ class Recovery:
             raise ConfigError("The appearance adapter changed since review.")
         with self.database() as db:
             self.recover(db)
-            raw, current = read_appearance(plan.path, plan.before.appearance)
+            raw, current = self.backend.appearance_state(plan.path, plan.before.appearance)
             if current != plan.before:
                 raise ConfigError(f"{plan.path.name} changed since review.")
             if plan.before == plan.after:
                 return None
-            area = {"sddm": "SDDM theme", "desktop": "Desktop appearance", "lock": "Lock appearance"}[current.appearance]
+            area = {"screensaver": "Screensaver", "sddm": "SDDM theme", "desktop": "Desktop appearance", "lock": "Lock appearance"}[current.appearance]
             ident = self.snapshot_config(db, f"Before {plan.operation.lower()} · {area}", raw, current, keep_snapshot)
             self.transact(db, ident, plan.after, plan.path, area.lower(),
                           lambda: self.backend.switch_appearance(plan))

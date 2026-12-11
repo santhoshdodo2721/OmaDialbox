@@ -1,23 +1,27 @@
 # OmaDialbox
 
+![OmaDialbox showing the Wallpaper page with sample artwork](docs/screenshot.png)
+
 Type `OmaDialbox` to open the desktop app after installing it. You can also open **OmaDialbox** from the application launcher.
 
 OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, and bar and dock layout changes. Use the visual controls or enter a request such as `Set my wallpaper to "mountains.jpg"`, `Lock after five minutes`, or `Move the dock to the left`. The layout preview animates before you commit. Use **Reduce motion** to turn off transitions.
 
 ## Install and launch
 
-### npm test build
+### npm
 
-From this checkout, install the local npm package with one command. This does not change the system Python or install an Arch package.
+Install the published package globally, then launch the desktop app:
 
 ```sh
-npm install -g ./dist/omadialbox-0.6.9.tgz
+npm install -g omadialbox
 OmaDialbox
 ```
 
-The npm package targets x86-64 Linux and uses the Python, uv, and FFmpeg provided by Omarchy. It uses system PySide6 if available. Otherwise the first graphical start downloads PySide6 Essentials into uv's cache and needs internet access. Recovery commands such as `OmaDialbox snapshots list` use the system Python and work offline. Use an npm global prefix whose binary directory is already on your PATH.
+The Linux x86-64 package includes PySide6 Essentials and Qt for offline launch. It uses Omarchy’s Python and FFmpeg. To install from a local copy without registry access, run `npm install --offline -g ./dist/omadialbox-0.6.13.tgz` and launch `OmaDialbox`.
 
-After the beta is published, install from the registry with `npm install -g omadialbox@beta`. Launch it with `OmaDialbox`.
+Open **Desktop → Screensaver** to preview your current art, enter your name or message, choose its design, and review the desktop animation toggle. Omarchy uses random effects for the screensaver itself. The desktop toggle controls animations, blur and shadows.
+
+To upgrade, run `npm update -g omadialbox`. Run `OmaDialbox --version` to check the installed version.
 
 If an older Arch package takes precedence, launch the npm build with `"$(npm prefix -g)/bin/OmaDialbox"`. Add `--version` to check which build is running.
 
@@ -26,11 +30,23 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.9-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.13-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
 Build the Arch package from source with `makepkg`. For Python development, install with `python -m pip install '.[gui,test]'` in a virtual environment and install FFmpeg for wallpaper validation. Run the tests with `python -m pytest -q`.
+
+## Quick start
+
+1. Open `OmaDialbox` from your Omarchy session. Use **Find a setting** to navigate.
+2. In **Wallpaper**, choose a local image or video. In **Idle timers**, select the lock or screensaver timer and enter seconds. Use **Bar & dock** to review placement and dock visibility.
+3. To enter a plain English request, type it in the bottom field and click **Review request**. Try `Lock after five minutes` or `Move the dock to the left`.
+4. Review the proposed values and affected settings. Choose **Apply with snapshot** for an undo point or **Apply without snapshot** to skip retaining one.
+5. Use **Undo last change** or open **Snapshots** to review and restore a saved change.
+
+In **Desktop → Screensaver**, enter your own name or message, choose a design, and review the live layout before applying. Use **Edit text art directly** to paste your own design. **Reduce motion** controls transitions in OmaDialbox. The Desktop animation setting controls Omarchy animations, blur and shadows.
+
+If the command is missing after npm installation, check that `$(npm prefix -g)/bin` is on your PATH. If the desktop is inaccessible, run the recovery CLI from a TTY. To remove the npm installation, use `npm uninstall -g omadialbox`.
 
 ## Compatibility
 

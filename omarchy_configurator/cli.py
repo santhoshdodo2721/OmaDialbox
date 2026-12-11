@@ -15,6 +15,10 @@ from .shortcuts import action_name, parse_combination
 
 def describe(plan):
     if isinstance(plan, AppearancePlan):
+        if plan.before.appearance == "screensaver":
+            states = {True: "on", False: "off", None: "unavailable"}
+            return (f"Screensaver text · {plan.path}\nDesktop animations, blur and shadows: "
+                    f"{states[plan.before.animations]} → {states[plan.after.animations]}\n\n{plan.diff}")
         sddm = plan.before.appearance == "sddm"
         title = "SDDM login theme" if sddm else "Lock screen appearance"
         effect = ("Administrator approval is required. The new theme appears the next time the SDDM greeter starts."

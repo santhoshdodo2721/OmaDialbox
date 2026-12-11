@@ -6,7 +6,7 @@ import tomllib
 import re
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtGui import QIcon, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
@@ -20,7 +20,7 @@ from .appearance import AppearancePlan, sddm_preview_asset
 from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
 from .greeter import LOCK_PRESETS, PALETTES
 from .health import format_report, inspect_health, restart_shell
-from .motion import LayoutView, ScreenPreview, SlidingPages, WallpaperView, stylesheet
+from .motion import LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
 from .shortcut_editor import ShortcutEditor
 
@@ -62,7 +62,7 @@ class Window(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setContentsMargins(18, 14, 18, 12)
         layout.setSpacing(12)
         header = QHBoxLayout()
         layout.addLayout(header)
@@ -75,16 +75,24 @@ class Window(QMainWindow):
         layout.addWidget(self.system)
         body = QHBoxLayout()
         layout.addLayout(body, 1)
-        navigation = QVBoxLayout()
-        body.addLayout(navigation)
+        body.setSpacing(24)
+        sidebar = QWidget(objectName="settingsSidebar")
+        sidebar.setFixedWidth(176)
+        body.addWidget(sidebar)
+        navigation = QVBoxLayout(sidebar)
+        navigation.setContentsMargins(10, 10, 10, 10)
         search = QLineEdit(placeholderText=self.tr("Find a setting"))
         search.setClearButtonEnabled(True)
         navigation.addWidget(search)
         self.navigation = QListWidget()
-        self.navigation.setFixedWidth(208)
+        self.navigation.setObjectName("settingsNavigation")
         self.navigation.addItems([entry.label for entry in CATALOG] + [
             self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"),
         ])
+        for index, icon in enumerate(("preferences-desktop-wallpaper", "input-keyboard",
+                                      "chronometer", "preferences-desktop-panel", "video-display",
+                                      "document-open-recent", "utilities-system-monitor")):
+            self.navigation.item(index).setIcon(QIcon.fromTheme(icon))
         navigation.addWidget(self.navigation, 1)
         search.textChanged.connect(self.filter_settings)
         self.pages = SlidingPages()
@@ -98,14 +106,19 @@ class Window(QMainWindow):
         self.path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.image = WallpaperView()
         self.image.motion = self.motion
-        wallpaper.addWidget(self.image, 1)
-        wallpaper.addWidget(self.path)
+        wallpaper_controls = QHBoxLayout()
+        wallpaper.addLayout(wallpaper_controls)
+        self.path.setWordWrap(True)
+        wallpaper_controls.addWidget(self.path, 1)
         self.choose = QPushButton(self.tr("Choose wallpaper…"))
         self.choose.setProperty("role", "primary")
         self.choose.clicked.connect(self.choose_wallpaper)
-        wallpaper.addWidget(self.choose, alignment=Qt.AlignmentFlag.AlignLeft)
-        english = QHBoxLayout()
-        layout.addLayout(english)
+        wallpaper_controls.addWidget(self.choose)
+        wallpaper.addWidget(self.image, 1)
+        command_bar = QWidget(objectName="commandBar")
+        layout.addWidget(command_bar)
+        english = QHBoxLayout(command_bar)
+        english.setContentsMargins(10, 8, 10, 8)
         self.request = QLineEdit(placeholderText=self.tr("Set my wallpaper to mountains.jpg or lock after five minutes"))
         english.addWidget(self.request, 1)
         self.interpret = QPushButton(self.tr("Review request"))
@@ -232,6 +245,33 @@ class Window(QMainWindow):
         customize_layout.addWidget(self.shell_text_preview, 1)
         customize_layout.addWidget(label(self.tr("Text preview for the Omarchy shell, including the launcher and menus.")))
         self.shell_text_size.valueChanged.connect(self.update_shell_text_preview)
+        saver = QWidget()
+        self.appearance_tabs.addTab(saver, self.tr("Screensaver"))
+        saver_layout = QVBoxLayout(saver)
+        self.saver_art = QTextEdit(acceptRichText=False, accessibleName=self.tr("Screensaver text art"))
+        self.saver_art.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        self.saver_art.setStyleSheet("font-family: monospace")
+        name_row = QHBoxLayout()
+        saver_layout.addLayout(name_row)
+        self.saved_saver_art = ""
+        self.saver_name = QLineEdit(placeholderText=self.tr("Enter your name or message"),
+                                    accessibleName=self.tr("Screensaver name"), maxLength=128)
+        name_row.addWidget(self.saver_name, 1)
+        self.saver_style = QComboBox(accessibleName=self.tr("Name design"))
+        self.saver_style.addItems([self.tr("Plain"), self.tr("Framed"), self.tr("Banner"), self.tr("Minimal")])
+        name_row.addWidget(self.saver_style)
+        self.saver_preview = ScreensaverPreview()
+        saver_layout.addWidget(self.saver_preview, 1)
+        raw_edit = QCheckBox(self.tr("Edit text art directly"))
+        saver_layout.addWidget(raw_edit)
+        saver_layout.addWidget(self.saver_art)
+        self.saver_art.hide()
+        raw_edit.toggled.connect(self.saver_art.setVisible)
+        self.saver_name.textEdited.connect(self.compose_saver_name)
+        self.saver_style.activated.connect(self.compose_saver_name)
+        self.saver_art.textChanged.connect(lambda: self.saver_preview.set_art(self.saver_art.toPlainText()))
+        self.desktop_motion = QCheckBox(self.tr("Enable desktop animations, blur and shadows"))
+        saver_layout.addWidget(self.desktop_motion)
         self.appearance_apply = QPushButton(self.tr("Apply changes"))
         self.appearance_apply.setProperty("role", "primary")
         self.appearance_apply.clicked.connect(self.apply_appearance_selection)
@@ -416,7 +456,9 @@ class Window(QMainWindow):
             "%1", info["omarchy"]).replace("%2", info["architecture"]).replace(
             "%3", info["config_format"] or self.tr("config unavailable")).replace(
             "%4", self.tr("Shell connected") if info["shell_running"] else self.tr("Shell unavailable")))
-        self.path.setText(info["wallpaper"] or self.tr("No wallpaper symlink found"))
+        wallpaper_path = info["wallpaper"]
+        self.path.setText(self.tr("Current wallpaper") if wallpaper_path else self.tr("No wallpaper selected"))
+        self.path.setToolTip(wallpaper_path or "")
         self.image.show_media(info["wallpaper"])
         self.shortcuts.load(info["shortcuts"], info["managed_shortcuts"], info["shortcuts_writable"],
                             info["shortcut_commands"])
@@ -581,6 +623,14 @@ class Window(QMainWindow):
         else:
             login_note = self.tr("The SDDM theme selector is only available on desktops that use SDDM.")
         self.login_note.setText(info["appearance_error"] or login_note)
+        self.saved_saver_art = info["screensaver_text"]
+        self.saver_name.clear()
+        self.saver_name.setEnabled(info["screensaver_writable"])
+        self.saver_style.setEnabled(info["screensaver_writable"])
+        self.saver_art.setPlainText(self.saved_saver_art)
+        self.saver_art.setEnabled(info["screensaver_writable"])
+        self.desktop_motion.setEnabled(info["animations_enabled"] is not None)
+        self.desktop_motion.setChecked(bool(info["animations_enabled"]))
         style = info["lock_style"]
         for button, name, default in ((self.lock_background, "background", "#202428"),
                                       (self.lock_text, "text", "#f2f5f7")):
@@ -666,17 +716,36 @@ class Window(QMainWindow):
                    if self.appearance_tabs.currentIndex() == 0 else self.lock_background.isEnabled())
         if self.appearance_tabs.currentIndex() == 2:
             enabled = self.shell_text_size.isEnabled()
+        if self.appearance_tabs.currentIndex() == 3:
+            enabled = self.saver_art.isEnabled()
         self.appearance_apply.setEnabled(enabled)
 
     def update_shell_text_preview(self, size):
         self.shell_text_preview.text_size = size
         self.shell_text_preview.update()
 
+    def compose_saver_name(self, *_):
+        import unicodedata
+        name = self.saver_name.text()
+        if not name:
+            self.saver_art.setPlainText(self.saved_saver_art)
+            return
+        columns = sum(0 if unicodedata.combining(ch) else
+                      2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1 for ch in name)
+        border = "─" * (columns + 4)
+        designs = (name, f"╭{border}╮\n│  {name}  │\n╰{border}╯", f"═══ {name} ═══", f"·  {name}  ·")
+        self.saver_art.setPlainText(designs[self.saver_style.currentIndex()])
+
     def apply_appearance_selection(self):
         if self.appearance_tabs.currentIndex() == 0:
             self.preview_sddm()
         elif self.appearance_tabs.currentIndex() == 1:
             self.preview_lock()
+        elif self.appearance_tabs.currentIndex() == 3:
+            art = self.saver_art.toPlainText()
+            motion = self.desktop_motion.isChecked() if self.desktop_motion.isEnabled() else None
+            self.submit(lambda: self.engine.preview_screensaver(art, motion), self.review,
+                        self.tr("Checking screensaver settings…"))
         else:
             size = self.shell_text_size.value()
             self.submit(lambda: self.engine.preview_shell_text_size(size), self.review,
@@ -762,7 +831,7 @@ class Window(QMainWindow):
         elif isinstance(plan, IdlePlan):
             title = self.tr("Review %1").replace("%1", plan.setting.lower())
         elif isinstance(plan, AppearancePlan):
-            title = {"sddm": self.tr("Review login theme"), "lock": self.tr("Review lock style"),
+            title = {"screensaver": self.tr("Review screensaver"), "sddm": self.tr("Review login theme"), "lock": self.tr("Review lock style"),
                      "desktop": self.tr("Review shell text size")}[plan.before.appearance]
         else:
             title = self.tr("Review wallpaper change")
@@ -853,6 +922,7 @@ class Window(QMainWindow):
         elif ident == 0:
             self.undo_id = None
         confirmation = {
+            "screensaver": self.tr("Screensaver settings saved."),
             "live": self.tr("Change verified."),
             "offline": self.tr("Saved for the next shell start."),
             "sddm": self.tr("Saved for the next SDDM greeter start."),

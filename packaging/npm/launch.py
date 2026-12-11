@@ -29,6 +29,9 @@ def install_desktop_entry(executable):
 
 
 if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
+    runtime = Path(__file__).resolve().parent / "runtime"
+    if runtime.is_dir():
+        sys.path.insert(0, str(runtime))
     install_desktop_entry(entry)
 
 raise SystemExit(main())

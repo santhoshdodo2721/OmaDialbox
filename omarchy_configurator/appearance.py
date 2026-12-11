@@ -19,6 +19,7 @@ class AppearanceFile:
     sha256: str | None
     mode: int
     override: str | None = None
+    animations: bool | None = None
 
 
 @dataclass(frozen=True)
