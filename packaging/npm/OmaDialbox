@@ -12,5 +12,6 @@ fi
 
 if [[ $# == 0 || $1 == open ]]; then
     export OMADIALBOX_NPM_ENTRY="$entry"
+
 fi
 exec "$python" -I "$launcher" "$@"

@@ -1,6 +1,6 @@
 {
   "name": "omadialbox",
-  "version": "0.6.21",
+  "version": "0.6.23",
   "license": "UNLICENSED",
   "description": "Review, apply and recover Omarchy desktop changes",
   "os": [
@@ -18,10 +18,12 @@
     "packaging/npm/launch.py",
     "packaging/omarchy-configurator.desktop",
     "OMARCHY-SOURCES.md",
-    "docs/screenshot.png"
+    "docs/screenshot.png",
+    "packaging/npm/runtime"
   ],
   "scripts": {
-    "bundle-runtime": "python packaging/npm/bundle-runtime.py"
+    "bundle-runtime": "python packaging/npm/bundle-runtime.py",
+    "prepack": "npm run bundle-runtime"
   },
   "repository": {
     "type": "git",
