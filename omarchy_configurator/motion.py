@@ -33,6 +33,7 @@ def stylesheet(accent):
     QPushButton {{
         background: #37342b; border: 1px solid #514c40; border-radius: 2px; padding: 9px 14px;
     }}
+    QPushButton#barShortcutButton {{ padding: 0; font-size: 13px; }}
     QPushButton:hover {{ background: #484337; border-color: {color.name()}; }}
     QPushButton:focus {{ border-color: {color.name()}; }}
     QPushButton:pressed {{ background: #202a2b; }}

@@ -1,3 +1,4 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sqlite3
@@ -8,13 +9,13 @@ import re
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, Qt, QTimer
 from PySide6.QtGui import QIcon, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+    QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QPushButton,
     QProgressBar, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
-from . import __version__
+from . import __version__, bar_shortcut
 from .cli import describe
 from .appearance import AppearancePlan, sddm_preview_asset
 from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
@@ -331,7 +332,15 @@ class Window(QMainWindow):
         footer.addWidget(self.undo)
         refresh = QPushButton(self.tr("Refresh"))
         refresh.clicked.connect(self.refresh)
+        self.bar_shortcut_button = QPushButton("⚙")
+        self.bar_shortcut_button.setObjectName("barShortcutButton")
+        self.bar_shortcut_button.setAccessibleName(self.tr("Bar shortcut settings"))
+        self.bar_shortcut_button.setToolTip(self.tr("Bar shortcut settings"))
+        self.bar_shortcut_button.setFixedSize(28, 28)
+        self.bar_shortcut_button.setEnabled(False)
+        self.bar_shortcut_button.clicked.connect(self.choose_bar_shortcut)
         footer.addWidget(refresh)
+        footer.addWidget(self.bar_shortcut_button, alignment=Qt.AlignmentFlag.AlignBottom)
         self.progress = QProgressBar(minimum=0, maximum=0, textVisible=False)
         self.progress.setAccessibleName(self.tr("Working"))
         self.progress.setFixedHeight(3)
@@ -518,6 +527,79 @@ class Window(QMainWindow):
             self.status.setText(self.tr("Shell offline. Saved changes take effect at its next start."))
         else:
             self.status.clear()
+
+        bar_ready = (self.backend.supported_version() and info["shell_running"]
+                     and (self.backend.defaults / "bin/omarchy-plugin-enable").is_file())
+        self.bar_shortcut_button.setEnabled(bar_ready)
+        install_id = os.environ.get("OMADIALBOX_INSTALL_ID")
+        if bar_ready and install_id and self.preferences.value("barShortcutInstall") != install_id:
+            self.preferences.setValue("barShortcutInstall", install_id)
+            self.preferences.sync()
+            QTimer.singleShot(0, self.choose_bar_shortcut)
+
+    def choose_bar_shortcut(self):
+        if self.job is not None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("Bar shortcut"))
+        dialog.setMinimumWidth(520)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+        title = heading(self.tr("Bar shortcut"))
+        title.setStyleSheet("font-size: 22px; font-weight: 650")
+        layout.addWidget(title)
+        description = label(self.tr("Choose where to place the OmaDialbox gear on your bar."))
+        description.setProperty("role", "quiet")
+        layout.addWidget(description)
+
+        positions = QButtonGroup(dialog)
+        strip = QWidget()
+        strip.setStyleSheet("""
+            QWidget#barPlacementStrip { background: #1c1b18; border: 1px solid #464238; }
+            QPushButton { background: transparent; border: 1px solid transparent; padding: 7px; }
+            QPushButton:hover, QPushButton:focus { border-color: #827a66; }
+            QPushButton:checked { background: #474131; border-color: #b4a689; color: #fff5db; }
+        """)
+        strip.setObjectName("barPlacementStrip")
+        slots = QHBoxLayout(strip)
+        slots.setContentsMargins(6, 6, 6, 6)
+        labels = (self.tr("Left edge"), self.tr("Center"), self.tr("Right edge"), self.tr("No shortcut"))
+        values = ("left", "center", "right", "none")
+        for index, caption in enumerate(labels):
+            button = QPushButton(caption, checkable=True)
+            positions.addButton(button, index)
+            slots.addWidget(button, 1)
+        layout.addWidget(strip)
+
+        saved_position = self.preferences.value("barShortcut", "none")
+        positions.button(values.index(saved_position) if saved_position in values else 3).setChecked(True)
+
+        def update_positions():
+            for index, caption in enumerate(labels):
+                button = positions.button(index)
+                button.setText(f"⚙  {caption}" if index < 3 and button.isChecked() else caption)
+        positions.idToggled.connect(update_positions)
+        update_positions()
+
+        actions = QHBoxLayout()
+        actions.addStretch()
+        cancel = QPushButton(self.tr("Cancel"))
+        cancel.clicked.connect(dialog.reject)
+        save = QPushButton(self.tr("Save placement"))
+        save.setProperty("role", "primary")
+        save.setDefault(True)
+        save.clicked.connect(dialog.accept)
+        actions.addWidget(cancel)
+        actions.addWidget(save)
+        layout.addLayout(actions)
+        position = values[positions.checkedId()] if dialog.exec() == QDialog.DialogCode.Accepted else None
+        if position is not None:
+            def saved(_result):
+                self.preferences.setValue("barShortcut", position)
+                self.status.setText(self.tr("Bar shortcut preference saved."))
+            self.submit(lambda: bar_shortcut.configure(self.backend, position), saved,
+                        self.tr("Updating the Omarchy bar…"))
 
     def submit(self, work, received, message):
         if self.job is not None:

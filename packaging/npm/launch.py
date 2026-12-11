@@ -32,6 +32,12 @@ if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
     runtime = Path(__file__).resolve().parent / "runtime"
     if runtime.is_dir():
         sys.path.insert(0, str(runtime))
+    try:
+        package = runtime.parents[2] / "package.json"
+        installed = package.stat()
+        os.environ["OMADIALBOX_INSTALL_ID"] = f"{installed.st_dev}:{installed.st_ino}:{installed.st_ctime_ns}"
+    except OSError:
+        os.environ.pop("OMADIALBOX_INSTALL_ID", None)
     install_desktop_entry(entry)
 
 raise SystemExit(main())

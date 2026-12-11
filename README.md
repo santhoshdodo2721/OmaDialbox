@@ -17,7 +17,7 @@ npm install -g omadialbox
 OmaDialbox
 ```
 
-The Linux x86-64 package includes PySide6 Essentials and Qt for offline launch. It uses Omarchy’s Python and FFmpeg. To install from a local copy without registry access, run `npm install --offline -g ./dist/omadialbox-0.6.13.tgz` and launch `OmaDialbox`.
+The Linux x86-64 package includes PySide6 Essentials and Qt for offline launch. It uses Omarchy’s Python and FFmpeg. To install from a local copy without registry access, run `npm install --offline -g ./dist/omadialbox-0.6.19.tgz` and launch `OmaDialbox`.
 
 Open **Desktop → Screensaver** to preview your current art, enter your name or message, choose its design, and review the desktop animation toggle. Omarchy uses random effects for the screensaver itself. The desktop toggle controls animations, blur and shadows.
 
@@ -30,7 +30,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.13-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.19-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
@@ -47,6 +47,10 @@ Build the Arch package from source with `makepkg`. For Python development, insta
 In **Desktop → Screensaver**, enter your own name or message, choose a design, and review the live layout before applying. Use **Edit text art directly** to paste your own design. **Reduce motion** controls transitions in OmaDialbox. The Desktop animation setting controls Omarchy animations, blur and shadows.
 
 If the command is missing after npm installation, check that `$(npm prefix -g)/bin` is on your PATH. If the desktop is inaccessible, run the recovery CLI from a TTY. To remove the npm installation, use `npm uninstall -g omadialbox`.
+
+## Omarchy bar shortcut
+
+After npm installation, the first launch with a supported Omarchy shell connected shows a one-time setup prompt. In that prompt, choose **Left**, **Center**, **Right**, or **No shortcut**. Click the gear icon on the bar to open OmaDialbox. Use the **Bar shortcut settings** gear in the bottom-right corner of the app to move or disable it later. This also works with the npm installation and uses the installed launcher path.
 
 ## Compatibility
 

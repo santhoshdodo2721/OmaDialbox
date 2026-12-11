@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omarchy-configurator"
-version = "0.6.13"
+version = "0.6.19"
 description = "Reviewable desktop customization and recovery for Omarchy"
 requires-python = ">=3.11"
 
