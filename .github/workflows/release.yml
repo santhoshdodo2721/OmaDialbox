@@ -73,7 +73,7 @@ jobs:
           npm publish "${{ steps.build.outputs.github_artifact }}" --registry https://npm.pkg.github.com
 
       - name: Check npmjs publishing secret
-        id: npm-token
+        id: npm_token
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -84,7 +84,7 @@ jobs:
           fi
 
       - name: Publish to npmjs.com
-        if: steps.npm-token.outputs.configured == 'true'
+        if: steps.npm_token.outputs.configured == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
