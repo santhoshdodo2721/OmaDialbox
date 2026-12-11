@@ -3,18 +3,49 @@
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QVariantAnimation, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QFontMetricsF, QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFontDatabase, QFontMetricsF, QImageReader, QPainter, QPen, QPixmap, QPalette
 from PySide6.QtWidgets import QLabel, QStackedWidget, QWidget
 
 
-def stylesheet(accent):
+def accent_colors(accent):
     color = QColor(accent)
     if not color.isValid():
         color = QColor("#bde395")
-    ink = "#111812" if color.lightnessF() > 0.47 else "#ffffff"
+    channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+                for c in (color.redF(), color.greenF(), color.blueF())]
+    luminance = sum(a * b for a, b in zip(channels, (0.2126, 0.7152, 0.0722)))
+    ink = "#000000" if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) else "#ffffff"
+    return color, ink
+
+
+def application_palette(accent=""):
+    color, ink = accent_colors(accent)
+    palette = QPalette()
+    roles = {"Window": "#24231f", "WindowText": "#f1eee5", "Base": "#2d2b25",
+             "AlternateBase": "#353229", "Text": "#f1eee5", "Button": "#37342b",
+             "ButtonText": "#f1eee5", "ToolTipBase": "#24231f", "ToolTipText": "#f1eee5",
+             "Highlight": color.name(), "HighlightedText": ink, "PlaceholderText": "#bdb8aa",
+             "Link": "#b4d2ff", "LinkVisited": "#dbbcff"}
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive, QPalette.ColorGroup.Disabled):
+        for role, value in roles.items():
+            palette.setColor(group, getattr(QPalette.ColorRole, role), QColor(value))
+    for role in ("Text", "WindowText", "ButtonText"):
+        palette.setColor(QPalette.ColorGroup.Disabled, getattr(QPalette.ColorRole, role), QColor("#aaa599"))
+    return palette
+
+
+def stylesheet(accent):
+    color, ink = accent_colors(accent)
     return f"""
     QMainWindow, QDialog {{ background: #24231f; }}
     QWidget {{ color: #f1eee5; font-size: 14px; }}
+    QAbstractItemView {{ background: #2d2b25; alternate-background-color: #353229;
+        color: #f1eee5; selection-background-color: {color.name()}; selection-color: {ink}; }}
+    QAbstractItemView::item:selected {{ background: {color.name()}; color: {ink}; }}
+    QAbstractItemView::item:disabled {{ color: #aaa599; }}
+    QMenu, QToolTip {{ background: #24231f; color: #f1eee5; border: 1px solid #514c40; }}
+    QMenu::item:selected {{ background: {color.name()}; color: {ink}; }}
+    QPlainTextEdit {{ background: #2d2b25; color: #f1eee5; }}
     QLabel[role="title"] {{ font-size: 18px; font-weight: 700; }}
     QLabel[role="heading"] {{ font-size: 32px; font-weight: 600; }}
     QLabel[role="quiet"] {{ color: #bdb8aa; }}

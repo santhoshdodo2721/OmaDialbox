@@ -1,5 +1,5 @@
 pkgname=omarchy-configurator
-pkgver=0.6.24
+pkgver=0.6.25
 pkgrel=1
 pkgdesc='Review and recover Omarchy desktop changes'
 arch=('any')

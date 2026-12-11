@@ -38,7 +38,7 @@ jobs:
           uv pip install --python /usr/bin/python3 --target "$RUNNER_TEMP/qt-wheels" \
             --only-binary :all: 'PySide6-Essentials==6.12.1'
 
-      - name: Build offline npm archives
+      - name: Build bundled npm archives
         id: build
         run: |
           mkdir -p dist
@@ -64,6 +64,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "public_artifact=$GITHUB_WORKSPACE/dist/$public_artifact" >> "$GITHUB_OUTPUT"
           echo "github_artifact=$GITHUB_WORKSPACE/dist/$github_artifact" >> "$GITHUB_OUTPUT"
+          (cd dist && sha256sum "$public_artifact" > "$public_artifact.sha256")
 
       - name: Create or update GitHub Release
         env:
@@ -71,9 +72,9 @@ jobs:
         run: |
           tag="v${{ steps.build.outputs.version }}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${{ steps.build.outputs.public_artifact }}" --clobber
+            gh release upload "$tag" "${{ steps.build.outputs.public_artifact }}" "${{ steps.build.outputs.public_artifact }}.sha256" --clobber
           else
-            gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" \
+            gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" "${{ steps.build.outputs.public_artifact }}.sha256" \
               --target main \
               --title "OmaDialbox ${{ steps.build.outputs.version }}" \
               --generate-notes
@@ -85,9 +86,10 @@ jobs:
         run: |
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/omadialbox-github.npmrc"
           printf '%s\n' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          npm publish "${{ steps.build.outputs.github_artifact }}" --registry https://npm.pkg.github.com --fetch-retries=0 --fetch-timeout=300000 --loglevel=http
+          node packaging/npm/publish.cjs "${{ steps.build.outputs.github_artifact }}" https://npm.pkg.github.com
 
       - name: Check npmjs publishing secret
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         id: npm_token
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -96,13 +98,14 @@ jobs:
             echo 'configured=true' >> "$GITHUB_OUTPUT"
           else
             echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::NPM_TOKEN is missing; npmjs.com publication is skipped.'
           fi
 
       - name: Publish to npmjs.com
-        if: steps.npm_token.outputs.configured == 'true'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.npm_token.outputs.configured == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/omadialbox-npmjs.npmrc"
           printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          npm publish "${{ steps.build.outputs.public_artifact }}" --registry https://registry.npmjs.org/ --access public --fetch-retries=0 --fetch-timeout=300000 --loglevel=http
+          node packaging/npm/publish.cjs "${{ steps.build.outputs.public_artifact }}" https://registry.npmjs.org/

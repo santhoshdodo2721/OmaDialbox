@@ -606,8 +606,9 @@ class Omarchy:
             raise ConfigError("Wallpaper changed since review. Review it again.")
         if live:
             command("omarchy", "theme", "bg", "set", str(target))
-        if live and self.version.startswith("4.5."):
-            # This release's wallpaper command dispatches IPC in quiet mode.
+        minor = int(self.version.strip().lstrip("v").split(".")[1])
+        if live and minor < 6:
+            # Omarchy 4.0–4.5 dispatches background IPC in quiet mode.
             # A second, checked set is a no-op when the same path is selected.
             command("omarchy", "shell", "background", "set", str(target))
         elif live:

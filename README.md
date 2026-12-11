@@ -25,12 +25,12 @@ OmaDialbox
 # or: omadialbox
 ```
 
-Version 0.6.24 and newer includes the Linux x86-64 Qt and PySide6 runtime inside the npm package. Installing the package installs that runtime along with the app; there is no separate PySide download or `pip install`. The app uses Omarchy's system Python and FFmpeg. Version 0.6.21 did not bundle Qt; upgrade to 0.6.24 or newer to avoid a separate PySide installation.
+The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The archive is approximately 54 MB.
 
-To install without registry access, copy the npm tarball to the machine and run:
+To install without registry access, copy the bundled npm tarball and run:
 
 ```sh
-npm install --offline ./dist/omadialbox-0.6.24.tgz
+npm install --offline ./dist/omadialbox-0.6.25.tgz
 npm exec -- OmaDialbox
 ```
 
@@ -45,13 +45,17 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.24-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-0.6.25-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
 Build the Arch package from source with `makepkg`. For Python development, install with `python -m pip install '.[gui,test]'` in a virtual environment and install FFmpeg for wallpaper validation. Run the tests with `python -m pytest -q`.
 
 ## Quick start
+
+For npm's available terminal progress and request status, install with `npm install --progress=true --loglevel=http omadialbox`. npm controls this display and does not provide a reliable live transfer-speed meter for package downloads.
+
+For percentage, download speed, and estimated time remaining, use the release installer from a checked-out source tree: `bash packaging/install.sh 0.6.25`. It downloads the bundled archive from GitHub Releases, checks its SHA-256 digest, and installs it globally through npm. The release and checksum must be published first. Download statistics are provided by curl; installation progress is provided by npm. Other package managers control their own progress displays.
 
 1. Open `OmaDialbox` from your Omarchy session. Use **Find a setting** to navigate.
 2. In **Wallpaper**, choose a local image or video. In **Idle timers**, select the lock or screensaver timer and enter seconds. Use **Bar & dock** to review placement and dock visibility.
@@ -75,7 +79,7 @@ After npm installation, the first launch with a supported Omarchy shell connecte
 | Omarchy 4.5, x86-64 | Wallpaper, idle, shortcuts, bar/dock, and recovery | Local sources inspected. Edits and the UI were exercised against isolated fixtures. Live IPC was unavailable in the build sandbox. |
 | Other versions and architectures | Read-only inspection when files and IPC are available | Untested |
 
-Omarchy 4.0.0 and later 4.x releases now pass the version check. Controls remain dependent on detected backend files: shortcut editing requires loaded Lua bindings; idle and bar/dock editing require the compatible Omarchy shell. Legacy Hyprland `.conf`, hypridle, and Waybar editing are not implemented yet. These older installations can open the app and inspect their desktop, but do not yet have full editing coverage. Tests cover version detection from 4.0 through 4.6; real sessions on the older releases remain unverified.
+Omarchy 4.0.0 and later 4.x releases can edit the supported settings when their backend is installed. The official 4.0.0 sources already include Lua bindings, shell.json v1, idle service, bar controls, user shell appearance overrides, and background IPC. Wallpaper verification uses checked background IPC on 4.0–4.5 and theme-transition completion on 4.6+. Tests exercise wallpaper, shortcuts, timer and layout edits with snapshot restoration across 4.0–4.6 version identifiers. These are isolated backend tests; real sessions on older releases remain unverified. Controls for services absent from a release stay unavailable (for example, the stock 4.0.0 tag has no dock command). Modified installations using legacy `.conf`, hypridle, or Waybar require separate adapters. Support for future 4.x releases depends on compatible backend APIs.
 
 See [Omarchy source notes](OMARCHY-SOURCES.md) for configuration ownership, runtime checks, and the boundaries of current coverage.
 
@@ -115,13 +119,13 @@ Monitor configuration is read-only. Bar and dock editing covers position and doc
 
 ## GitHub Packages
 
-The **Publish GitHub npm package** workflow reads the version from `package.json`, bundles Qt and PySide6, publishes the GitHub package, and creates a GitHub Release named `v<version>` with the npm tarball attached. It also publishes the unscoped `omadialbox` package to npmjs.com when the repository has an `NPM_TOKEN` Actions secret. The tag and Release are generated from the package version; you do not create or push a tag yourself.
+The **Publish OmaDialbox packages** workflow reads the version from `package.json`, builds the bundled package, publishes the GitHub package, and creates a GitHub Release with the npm tarball attached. It also publishes the unscoped `omadialbox` package to npmjs.com when the repository has an `NPM_TOKEN` Actions secret. The tag and Release are generated from the package version; you do not create or push a tag yourself.
 
 1. Update the version in `package.json`, `pyproject.toml`, `PKGBUILD`, and `omarchy_configurator/__init__.py`, then push the changes to `main`.
-2. Open **Actions → Publish GitHub npm package → Run workflow** and select `main`.
+2. Open **Actions → Publish OmaDialbox packages → Run workflow** and select `main`.
 3. When the run succeeds, open **Packages** in the repository and check the published version.
 
-Each package version can be published once. No Git tag is required. To install from GitHub Packages, [configure npm authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry), then run:
+Each package version can be published once. Reruns skip versions already present in each registry. Network and authentication failures remain errors; npmjs publication can run even if GitHub Packages fails. The workflow reports when NPM_TOKEN is missing. No manually created Git tag is required. To install from GitHub Packages, [configure npm authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry), then run:
 
 ```sh
 npm install @santhoshdodo2721/omadialbox --registry https://npm.pkg.github.com

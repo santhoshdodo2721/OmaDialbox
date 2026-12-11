@@ -21,7 +21,7 @@ from .appearance import AppearancePlan, sddm_preview_asset
 from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
 from .greeter import LOCK_PRESETS, PALETTES
 from .health import format_report, inspect_health, restart_shell
-from .motion import LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet
+from .motion import LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
 from .shortcut_editor import ShortcutEditor
 
@@ -58,7 +58,11 @@ class Window(QMainWindow):
             accent = colors.get("accent", "")
         except (OSError, ValueError):
             accent = ""
-        self.setStyleSheet(stylesheet(accent if isinstance(accent, str) else ""))
+        accent = accent if isinstance(accent, str) else ""
+        app = QApplication.instance()
+        app.setStyle("Fusion")
+        app.setPalette(application_palette(accent))
+        app.setStyleSheet(stylesheet(accent))
 
         root = QWidget()
         self.setCentralWidget(root)
@@ -634,7 +638,8 @@ class Window(QMainWindow):
     def choose_wallpaper(self):
         filters = "Wallpaper (" + " ".join("*" + ext for ext in sorted(MEDIA)) + ")"
         file, _ = QFileDialog.getOpenFileName(self, self.tr("Choose wallpaper"),
-                                             str(self.backend.home / "Pictures"), filters)
+                                             str(self.backend.home / "Pictures"), filters,
+                                             options=QFileDialog.Option.DontUseNativeDialog)
         if file:
             self.preview_wallpaper(Path(file))
 

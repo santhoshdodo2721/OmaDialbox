@@ -1,5 +1,7 @@
 # Omarchy sources used by OmaDialbox
 
+The 4.0.0 tag also ships the current Lua/shell backend family: [user entry point](https://github.com/omacom/omarchy/blob/v4.0.0/config/hypr/hyprland.lua), [shell defaults](https://github.com/omacom/omarchy/blob/v4.0.0/config/omarchy/shell.json), [idle service](https://github.com/omacom/omarchy/blob/v4.0.0/shell/plugins/services/idle/Service.qml), [user appearance overrides](https://github.com/omacom/omarchy/blob/v4.0.0/shell/Commons/Color.qml), and [background setter](https://github.com/omacom/omarchy/blob/v4.0.0/bin/omarchy-theme-bg-set). Its background setter uses quiet IPC; OmaDialbox explicitly checks background IPC on 4.0–4.5. Controls are enabled by installed backend capabilities, and the absence of a dock command does not prevent editing the bar. Isolated transaction tests exercise 4.0–4.6 version identifiers; this is not a claim of VM verification on every release.
+
 The development machine reports Omarchy 4.5.0-3 on x86-64. The paths and IPC contracts below were checked against its installed `/usr/share/omarchy` files and the Omarchy 4.6.0 tag. Released package versions come from the Omarchy command, which checks pacman. A development-linked Omarchy tree reports a Git revision and needs its own compatibility check. [Version command](https://github.com/omacom/omarchy/blob/v4.6.0/bin/omarchy-version)
 
 | Area | Owner and persistence | Runtime evidence | Tool coverage |

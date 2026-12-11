@@ -36,9 +36,8 @@ if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
         try:
             from PySide6 import QtWidgets
         except ImportError as error:
-            print("OmaDialbox needs a working system PySide6 for the GUI.", file=sys.stderr)
-            print(f"Qt import failed: {error}", file=sys.stderr)
-            print("Install the Omarchy pyside6 package or use the standalone OmaDialbox tarball.", file=sys.stderr)
+            print(f"The bundled GUI runtime is missing: {error}", file=sys.stderr)
+            print("Reinstall the full OmaDialbox npm package.", file=sys.stderr)
             raise SystemExit(1) from error
     try:
         package = runtime.parents[2] / "package.json"

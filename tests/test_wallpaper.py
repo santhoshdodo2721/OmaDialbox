@@ -227,10 +227,13 @@ def idle_desktop(desktop):
     return backend, engine, settings
 
 
-def test_idle_reads_live_status_and_rolls_back_through_tty(idle_desktop):
+@pytest.mark.parametrize("version", ["4.0.0", "4.1.0", "4.2.0", "4.3.0", "4.4.0", "4.5.0", "4.6.0"])
+def test_idle_reads_live_status_and_rolls_back_through_tty(idle_desktop, version):
     from omarchy_configurator.shell_config import parse_timer
 
     backend, engine, settings = idle_desktop
+    backend.version = version
+    settings["version"] = version
     assert backend.inspect()["stay_awake"] is True
     original = backend.shell_config.read_bytes()
     plan = engine.preview_idle(*parse_timer("Lock after five minutes"))
@@ -285,9 +288,10 @@ def test_inactive_shell_uses_user_document_instead_of_deep_merge(idle_desktop):
     assert info["idle_writable"]
 
 
-def test_local_version_edits_wallpaper_and_dock_offline(idle_desktop):
+@pytest.mark.parametrize("version", ["4.0.0", "4.1.0", "4.2.0", "4.3.0", "4.4.0", "4.5.0", "4.6.0"])
+def test_local_version_edits_wallpaper_and_dock_offline(idle_desktop, version):
     backend, engine, settings = idle_desktop
-    backend.version = "4.5.0-3"
+    backend.version = version
     settings["live"] = False
     candidate = backend.home / "Pictures" / "mountain range.png"
     wallpaper = engine.preview(candidate)
@@ -302,9 +306,10 @@ def test_local_version_edits_wallpaper_and_dock_offline(idle_desktop):
     assert "dock" not in json.loads(backend.shell_config.read_text())
 
 
-def test_local_version_verifies_background_ipc(desktop):
+@pytest.mark.parametrize("version", ["4.0.0", "4.1.0", "4.2.0", "4.3.0", "4.4.0", "4.5.0", "4.6.0"])
+def test_local_version_verifies_background_ipc(desktop, version):
     backend, engine, _, second, settings = desktop
-    backend.version = "4.5.0-3"
+    backend.version = version
     engine.apply(engine.preview(second))
     assert settings["selected"] == str(backend.link.resolve())
 
@@ -340,8 +345,15 @@ def shortcut_desktop(desktop, monkeypatch):
     return backend, engine, active
 
 
-def test_shortcut_conflict_apply_remove_and_tty_restore(shortcut_desktop):
+@pytest.mark.parametrize("version", ["4.0.0", "4.1.0", "4.2.0", "4.3.0", "4.4.0", "4.5.0", "4.6.0"])
+def test_shortcut_conflict_apply_remove_and_tty_restore(shortcut_desktop, version, monkeypatch):
     backend, engine, active = shortcut_desktop
+    backend.version = version
+    # Recovery CLI constructs its own backend through the patched command.
+    previous_command = core.command
+    def versioned_command(*args):
+        return version if args == ("omarchy", "version") else previous_command(*args)
+    monkeypatch.setattr(core, "command", versioned_command)
     original = backend.bindings_file.read_bytes()
     plan = engine.preview_binding("SUPER + k", "Open browser", "omarchy launch browser")
     assert plan.conflicts[0]["description"] == "Existing window action"
