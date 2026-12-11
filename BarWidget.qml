@@ -5,8 +5,9 @@ import qs.Ui as Ui
 Ui.BarWidget {
     id: root
     moduleName: "santhoshdodo2721.omadialbox"
-    implicitWidth: button.implicitWidth
-    implicitHeight: button.implicitHeight
+    // Match the bar's cross-axis thickness and keep the icon upright on either edge.
+    implicitWidth: root.vertical ? root.barSize : button.implicitWidth
+    implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
     function launcherCommand() {
         var path = decodeURIComponent(String(Qt.resolvedUrl("packaging/plugin-launch.sh")).replace(/^file:\/\//, ""))
