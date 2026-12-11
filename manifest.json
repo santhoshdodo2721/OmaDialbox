@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "santhoshdodo2721.omadialbox",
+  "name": "OmaDialbox",
+  "version": "0.6.25",
+  "author": "santhoshdodo2721",
+  "license": "MIT",
+  "description": "Open OmaDialbox desktop settings, previews, and snapshot recovery from the bar.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "BarWidget.qml"},
+  "barWidget": {
+    "displayName": "OmaDialbox",
+    "description": "Open the installed OmaDialbox desktop app",
+    "category": "Utilities",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

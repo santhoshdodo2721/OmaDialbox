@@ -69,6 +69,28 @@ If the global command is missing, check that `$(npm prefix -g)/bin` is on your P
 
 ## Omarchy bar shortcut
 
+### Install as an Omarchy plugin
+
+The repository includes the `santhoshdodo2721.omadialbox` bar widget. It opens the installed desktop app and follows the bar's theme and horizontal or vertical layout. Install the app first, then add the plugin:
+
+```sh
+npm install -g omadialbox
+omarchy plugin add https://github.com/santhoshdodo2721/OmaDialbox.git --enable
+```
+
+The plugin appears at the right edge by default; the Omarchy installer may ask for placement. To move, update, disable, or remove it:
+
+```sh
+omarchy bar move santhoshdodo2721.omadialbox --section left
+omarchy plugin update santhoshdodo2721.omadialbox
+omarchy plugin disable santhoshdodo2721.omadialbox
+omarchy plugin remove santhoshdodo2721.omadialbox
+```
+
+The plugin requires Omarchy's shell plugin API and a working `OmaDialbox` command on the shell's PATH. It does not install npm or Qt, run install hooks, or change settings automatically. If the app command fails, the widget sends an installation hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
+
+### App-managed shortcut
+
 After npm installation, the first launch with a supported Omarchy shell connected shows a one-time setup prompt. In that prompt, choose **Left**, **Center**, **Right**, or **No shortcut**. Click the gear icon on the bar to open OmaDialbox. Use the **Bar shortcut settings** gear in the bottom-right corner of the app to move or disable it later. This also works with the npm installation and uses the installed launcher path.
 
 ## Compatibility
