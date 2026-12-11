@@ -4,8 +4,55 @@ import csv
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import tempfile
+
+def slim_runtime(target):
+    """Keep the Qt Widgets bindings, desktop plugins, and their ELF libraries."""
+    pyside = target / "PySide6"
+    qt = pyside / "Qt"
+    plugins = {"platforms", "platformthemes", "platforminputcontexts", "imageformats",
+               "iconengines", "vectorimageformats", "wayland-decoration-client",
+               "wayland-graphics-integration-client", "wayland-shell-integration",
+               "xcbglintegrations", "egldeviceintegrations"}
+    bindings = {"QtCore", "QtGui", "QtWidgets"}
+    roots = []
+    for binding in pyside.glob("Qt*.abi3.so"):
+        if binding.name.split(".")[0] in bindings:
+            roots.append(binding)
+        else:
+            binding.unlink()
+    for folder in (qt / "plugins").iterdir():
+        if folder.name in plugins:
+            roots.extend(folder.glob("*.so"))
+        else:
+            shutil.rmtree(folder)
+
+    library_dir = qt / "lib"
+    libraries = {path.name: path for path in library_dir.glob("*.so*") if path.is_file()}
+    needed = set()
+    while roots:
+        path = roots.pop()
+        dynamic = subprocess.check_output(["readelf", "-d", path], text=True)
+        for name in re.findall(r"\(NEEDED\).*?\[([^]]+)\]", dynamic):
+            if name in libraries and name not in needed:
+                needed.add(name)
+                roots.append(libraries[name])
+    for name, path in libraries.items():
+        if name not in needed:
+            path.unlink()
+
+    for package in (pyside, target / "shiboken6"):
+        for folder in ("include", "scripts", "typesystems", "glue", "doc"):
+            shutil.rmtree(package / folder, ignore_errors=True)
+        shutil.rmtree(package / "lib/cmake", ignore_errors=True)
+        for stub in package.glob("*.pyi"):
+            stub.unlink()
+    for folder in ("qml", "metatypes", "libexec"):
+        shutil.rmtree(qt / folder, ignore_errors=True)
+
 
 root = Path(__file__).resolve().parent
 cache = Path(os.environ.get("UV_CACHE_DIR", Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "uv"))
@@ -31,5 +78,6 @@ with tempfile.TemporaryDirectory(dir=root) as stage:
             dest = target / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest)
+    slim_runtime(target)
     shutil.rmtree(root / "runtime", ignore_errors=True)
     target.rename(root / "runtime")
