@@ -125,3 +125,7 @@ Each package version can be published once. No Git tag is required. To install f
 npm install @santhoshdodo2721/omadialbox --registry https://npm.pkg.github.com
 npm exec -- OmaDialbox
 ```
+
+## License
+
+OmaDialbox is available under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.
