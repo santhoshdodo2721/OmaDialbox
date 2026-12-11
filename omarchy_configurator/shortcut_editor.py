@@ -1,0 +1,376 @@
+"""The searchable shortcuts page and focused, single-combination capture."""
+
+import ctypes
+
+from PySide6.QtCore import QEvent, QSignalBlocker, QTimer, Signal, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView, QComboBox, QFormLayout, QHeaderView, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from .shortcuts import action_name, display_combination, edit_restriction, parse_combination, recorded_combination, voice_binding
+
+
+MODIFIERS = (
+    (Qt.KeyboardModifier.ShiftModifier, "SHIFT"),
+    (Qt.KeyboardModifier.ControlModifier, "CTRL"),
+    (Qt.KeyboardModifier.AltModifier, "ALT"),
+    (Qt.KeyboardModifier.MetaModifier, "SUPER"),
+)
+MODIFIER_KEYS = {Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr}
+KEYS = {
+    Qt.Key.Key_Space: "space", Qt.Key.Key_Return: "Return", Qt.Key.Key_Enter: "KP_Enter",
+    Qt.Key.Key_Backspace: "BackSpace", Qt.Key.Key_Delete: "Delete", Qt.Key.Key_Insert: "Insert",
+    Qt.Key.Key_Left: "Left", Qt.Key.Key_Right: "Right", Qt.Key.Key_Down: "Down", Qt.Key.Key_Up: "Up",
+    Qt.Key.Key_PageUp: "Page_Up", Qt.Key.Key_PageDown: "Page_Down", Qt.Key.Key_Home: "Home",
+    Qt.Key.Key_End: "End", Qt.Key.Key_Tab: "Tab", Qt.Key.Key_Backtab: "Tab",
+}
+try:
+    _XKB_NAME = ctypes.CDLL("libxkbcommon.so.0").xkb_keysym_get_name
+    _XKB_NAME.argtypes = (ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t)
+    _XKB_NAME.restype = ctypes.c_int
+except (OSError, AttributeError):
+    _XKB_NAME = None
+
+
+def key_name(event):
+    key = event.key()
+    if Qt.Key.Key_A <= key <= Qt.Key.Key_Z or Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
+        return chr(key)
+    if Qt.Key.Key_F1 <= key <= Qt.Key.Key_F35:
+        return f"F{key - Qt.Key.Key_F1 + 1}"
+    if key in KEYS:
+        return KEYS[key]
+    if event.nativeVirtualKey() and _XKB_NAME is not None:
+        buffer = ctypes.create_string_buffer(64)
+        if 0 < _XKB_NAME(event.nativeVirtualKey(), buffer, len(buffer)) < len(buffer):
+            return buffer.value.decode("ascii")
+    return ""
+
+
+class KeyField(QLineEdit):
+    recording_changed = Signal(bool)
+    message = Signal(str)
+
+    def __init__(self):
+        super().__init__(placeholderText="Super + K", accessibleName="Key combination")
+        self.recording = False
+        self.keycode = 0
+        self.textChanged.connect(self.clear_keycode)
+
+    def clear_keycode(self):
+        self.keycode = 0
+
+    def start_recording(self):
+        self.recording = True
+        self.setFocus()
+        self.selectAll()
+        self.recording_changed.emit(True)
+        self.message.emit(self.tr("Press a function key or a combination with Super, Ctrl or Alt. Esc cancels."))
+
+    def stop_recording(self):
+        if self.recording:
+            self.recording = False
+            self.recording_changed.emit(False)
+
+    def focusOutEvent(self, event):
+        self.stop_recording()
+        super().focusOutEvent(event)
+
+    def event(self, event):
+        if self.recording and event.type() == QEvent.Type.ShortcutOverride:
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if not self.recording:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+        if event.key() == Qt.Key.Key_Escape:
+            self.stop_recording()
+            self.message.emit(self.tr("Recording canceled."))
+            return
+        if event.isAutoRepeat() or event.key() in MODIFIER_KEYS:
+            return
+        key = key_name(event)
+        combo = " + ".join([*(name for modifier, name in MODIFIERS if event.modifiers() & modifier), key])
+        try:
+            parse_combination(combo)
+        except ValueError as exc:
+            self.message.emit(str(exc))
+            return
+        self.setText(combo)
+        self.keycode = event.nativeScanCode()
+        self.stop_recording()
+        self.message.emit(self.tr("Combination recorded. Choose an action, then review."))
+
+    def combination(self):
+        parts = [part.strip() for part in self.text().split("+")]
+        aliases = {"CONTROL": "CTRL", "META": "SUPER", "WIN": "SUPER"}
+        modifiers = [aliases.get(value.upper(), value.upper()) for value in parts[:-1]]
+        key_aliases = {"enter": "Return", "pgup": "Page_Up", "pgdn": "Page_Down"}
+        key = key_aliases.get(parts[-1].casefold(), parts[-1])
+        combo = " + ".join([*modifiers, key])
+        parse_combination(combo)
+        return combo
+
+
+class ShortcutEditor(QWidget):
+    review_requested = Signal(str, str, str, int)
+    remove_requested = Signal(str)
+    edit_requested = Signal(str, str, str, str, int, object)
+
+    def __init__(self):
+        super().__init__()
+        self.binds = []
+        self.managed = set()
+        self.writable = False
+        self.move_from = ""
+        self.original_binding = None
+        self.commands = ()
+        self.search_index = ()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self.search = QLineEdit(placeholderText=self.tr("Find a shortcut or action"))
+        self.search.setClearButtonEnabled(True)
+        layout.addWidget(self.search)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels([self.tr("Shortcut"), self.tr("Action"), self.tr("Source")])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().hide()
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.table, 1)
+        self.table.cellDoubleClicked.connect(lambda row, column: self.edit_row(row))
+        QShortcut(QKeySequence("Return"), self.table, context=Qt.ShortcutContext.WidgetShortcut,
+                  activated=lambda: self.edit_row(self.table.currentRow()))
+        self.search_timer = QTimer(self, interval=65, singleShot=True)
+        self.search.textChanged.connect(lambda: self.search_timer.start())
+        self.search_timer.timeout.connect(self.filter_rows)
+
+        self.edit_context = QLabel()
+        self.edit_context.setWordWrap(True)
+        self.edit_context.hide()
+        layout.addWidget(self.edit_context)
+        form = QFormLayout()
+        layout.addLayout(form)
+        keys = QHBoxLayout()
+        self.key_field = KeyField()
+        keys.addWidget(self.key_field, 1)
+        self.record = QPushButton(self.tr("Record keys"))
+        keys.addWidget(self.record)
+        self.record.clicked.connect(self.key_field.start_recording)
+        self.key_field.recording_changed.connect(
+            lambda recording: self.record.setText(self.tr("Listening…") if recording else self.tr("Record keys"))
+        )
+        key_label = QLabel(self.tr("Shortcut"))
+        key_label.setBuddy(self.key_field)
+        form.addRow(key_label, keys)
+        self.actions = QComboBox()
+        for title, cmd in (
+            (self.tr("Custom command"), ""),
+            (self.tr("Open terminal"), "omarchy launch terminal"),
+            (self.tr("Open browser"), "omarchy launch browser"),
+            (self.tr("Open browser privately"), "omarchy-launch-browser --private"),
+            (self.tr("Open file manager"), "omarchy-launch-nautilus"),
+            (self.tr("Open home folder"), 'xdg-open "$HOME"'),
+            (self.tr("Lock screen"), "omarchy system lock"),
+        ):
+            self.actions.addItem(title, cmd)
+        form.addRow(self.tr("Action"), self.actions)
+        self.name = QLineEdit(placeholderText=self.tr("Example: Open notes"))
+        self.command = QLineEdit(placeholderText=self.tr("Example: omarchy launch terminal"))
+        form.addRow(self.tr("Name"), self.name)
+        form.addRow(self.tr("Command"), self.command)
+        self.actions.currentIndexChanged.connect(self.select_action)
+
+        buttons = QHBoxLayout()
+        self.change_key = QPushButton(self.tr("Edit"))
+        self.change_key.clicked.connect(lambda: self.edit_row(self.table.currentRow()))
+        buttons.addWidget(self.change_key)
+        self.cancel_edit = QPushButton(self.tr("Cancel edit"))
+        self.cancel_edit.clicked.connect(self.finish_move)
+        buttons.addWidget(self.cancel_edit)
+        self.cancel_edit.hide()
+        self.remove = QPushButton(self.tr("Remove override…"))
+        self.remove.clicked.connect(self.review_remove)
+        buttons.addWidget(self.remove)
+        buttons.addStretch(1)
+        self.review = QPushButton(self.tr("Apply changes"))
+        self.review.setProperty("role", "primary")
+        self.review.clicked.connect(self.review_save)
+        buttons.addWidget(self.review)
+        layout.addLayout(buttons)
+
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setProperty("role", "quiet")
+        layout.addWidget(self.note)
+        self.key_field.message.connect(self.note.setText)
+        self.key_field.textChanged.connect(self.update_buttons)
+        self.table.itemSelectionChanged.connect(self.update_buttons)
+        self.update_buttons()
+
+    def load(self, bindings, managed, writable, commands=()):
+        self.binds = bindings or []
+        self.commands = commands
+        self.managed = set(managed)
+        self.writable = writable
+        self.populate()
+        if bindings is None:
+            message = self.tr("Open OmaDialbox in Hyprland to see active shortcuts and check conflicts.")
+        elif not writable:
+            message = self.tr("This configuration does not load the supported Omarchy Lua bindings file.")
+        else:
+            message = self.tr("Select an existing shortcut, then click Edit below.")
+        self.note.setText(message)
+
+    def populate(self):
+        rows = []
+        for index, bind in enumerate(self.binds):
+            command = self.commands[index] if index < len(self.commands) else ""
+            if voice_binding(bind, command):
+                continue
+            shortcut, action = display_combination(bind), action_name(bind)
+            try:
+                managed = parse_combination(recorded_combination(bind)) in self.managed
+            except ValueError:
+                managed = False
+            source = "OmaDialbox" if managed else bind.get("submap") or self.tr("Desktop")
+            rows.append((shortcut, action, source, bind, command))
+        self.search_index = tuple(f"{shortcut} {action} {source}".casefold()
+                                  for shortcut, action, source, _, _ in rows)
+        self.table.setUpdatesEnabled(False)
+        self.table.setRowCount(len(rows))
+        for row, (shortcut, action, source, bind, command) in enumerate(rows):
+            for col, text in enumerate((shortcut, action, source)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(edit_restriction(bind) or text)
+                if col == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, bind)
+                    item.setData(Qt.ItemDataRole.UserRole + 1, command)
+                self.table.setItem(row, col, item)
+        self.table.setUpdatesEnabled(True)
+        self.filter_rows()
+
+    def filter_rows(self):
+        query = self.search.text().casefold().strip()
+        self.table.setUpdatesEnabled(False)
+        for row, search in enumerate(self.search_index):
+            hidden = query not in search
+            if self.table.isRowHidden(row) != hidden:
+                self.table.setRowHidden(row, hidden)
+        selected = self.table.currentRow()
+        if selected >= 0 and self.table.isRowHidden(selected):
+            self.table.clearSelection()
+        self.table.setUpdatesEnabled(True)
+        self.update_buttons()
+
+    def update_buttons(self):
+        self.review.setEnabled(self.writable)
+        selected = bool(self.table.selectedItems()) and self.writable
+        self.change_key.setEnabled(selected)
+        try:
+            managed = parse_combination(self.key_field.combination()) in self.managed
+        except ValueError:
+            managed = False
+        self.remove.setEnabled(self.writable and managed and not self.move_from)
+
+    def finish_move(self):
+        if not self.move_from:
+            return
+        self.key_field.stop_recording()
+        self.move_from = ""
+        self.original_binding = None
+        self.cancel_edit.hide()
+        self.edit_context.hide()
+        self.key_field.clear()
+        self.actions.setCurrentIndex(0)
+        self.name.clear()
+        self.command.clear()
+        self.command.setPlaceholderText(self.tr("Example: omarchy launch terminal"))
+        self.update_buttons()
+        self.note.setText(self.tr("Select an existing shortcut, then click Edit below."))
+
+    def edit_row(self, row):
+        if not self.writable:
+            return
+        item = self.table.item(row, 0)
+        if item is None:
+            return
+        bind = item.data(Qt.ItemDataRole.UserRole)
+        if restriction := edit_restriction(bind):
+            self.note.setText(self.tr(restriction))
+            return
+        try:
+            origin = recorded_combination(bind)
+        except ValueError as exc:
+            self.note.setText(str(exc))
+            return
+        if self.move_from == origin:
+            return
+        self.finish_move()
+        self.move_from = origin
+        self.original_binding = bind
+        command = item.data(Qt.ItemDataRole.UserRole + 1) or (
+            bind.get("arg", "") if bind.get("dispatcher") == "exec" else ""
+        )
+        preset = self.actions.findData(command) if command else 0
+        if preset < 0 and command.startswith("omarchy-launch-"):
+            preset = self.actions.findData(command.replace("omarchy-launch-", "omarchy launch ", 1))
+        with QSignalBlocker(self.actions):
+            self.actions.setCurrentIndex(max(preset, 0))
+        self.name.setText(action_name(bind))
+        self.command.setText(command)
+        self.cancel_edit.show()
+        self.edit_context.setText(self.tr("Editing %1  ·  Current keys %2")
+                                  .replace("%1", action_name(bind)).replace("%2", origin))
+        self.edit_context.show()
+        self.key_field.setText(origin)
+        self.key_field.setFocus()
+        self.key_field.selectAll()
+        if command:
+            self.note.setText(self.tr("Change any field, then choose Apply changes to review."))
+        else:
+            self.command.setPlaceholderText(self.tr("Enter a replacement command"))
+            self.note.setText(self.tr("This action is defined in Hyprland Lua. Enter a command or choose an action to replace it."))
+        self.update_buttons()
+
+    def select_action(self, index):
+        if index > 0:
+            self.name.setText(self.actions.currentText())
+            self.command.setText(self.actions.currentData())
+
+    def review_save(self):
+        try:
+            combo = self.key_field.combination()
+        except ValueError as exc:
+            self.note.setText(str(exc))
+            return
+        name = self.name.text()
+        command = self.command.text()
+        if not name.strip() or not command.strip():
+            self.note.setText(self.tr("Choose an action or enter a name and command."))
+            return
+        if self.move_from:
+            self.edit_requested.emit(self.move_from, combo, name, command,
+                                     self.key_field.keycode, self.original_binding)
+        else:
+            self.review_requested.emit(combo, name, command, self.key_field.keycode)
+
+    def review_remove(self):
+        try:
+            combo = self.key_field.combination()
+        except ValueError as exc:
+            self.note.setText(str(exc))
+            return
+        self.remove_requested.emit(combo)

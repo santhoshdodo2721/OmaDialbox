@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+entry="$(readlink -f -- "$0")"
+launcher="$(dirname -- "$entry")/launch.py"
+python=/usr/bin/python
+
+if [[ ! -x "$python" ]]; then
+    echo 'OmaDialbox needs the Python interpreter provided by Omarchy.' >&2
+    exit 1
+fi
+
+# Keep the recovery CLI independent of the GUI and its cached dependencies.
+if [[ $# -gt 0 && $1 != open ]]; then
+    exec "$python" -I "$launcher" "$@"
+fi
+export OMADIALBOX_NPM_ENTRY="$entry"
+
+if "$python" -I -c 'from PySide6 import QtWidgets' >/dev/null 2>&1; then
+    exec "$python" -I "$launcher" "$@"
+fi
+
+if ! command -v uv >/dev/null; then
+    echo 'OmaDialbox needs the uv runtime tool provided by Omarchy.' >&2
+    exit 1
+fi
+
+exec uv run --no-project --no-config --no-python-downloads --default-index https://pypi.org/simple --python "$python" \
+    --with 'PySide6-Essentials==6.12.1' -- python -I "$launcher" "$@"

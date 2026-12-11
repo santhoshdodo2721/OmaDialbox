@@ -1,0 +1,4 @@
+#!/usr/bin/python
+from omarchy_configurator.cli import main
+
+raise SystemExit(main())

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OmaDialbox
+Comment=Review and recover Omarchy desktop changes
+Exec=OmaDialbox
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=true

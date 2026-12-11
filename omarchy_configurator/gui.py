@@ -1,0 +1,884 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import sqlite3
+import subprocess
+import tomllib
+import re
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+    QGraphicsOpacityEffect, QGridLayout, QHBoxLayout,
+    QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QPushButton,
+    QProgressBar, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+)
+
+from . import __version__
+from .cli import describe
+from .appearance import AppearancePlan, sddm_preview_asset
+from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
+from .greeter import LOCK_PRESETS, PALETTES
+from .health import format_report, inspect_health, restart_shell
+from .motion import LayoutView, ScreenPreview, SlidingPages, WallpaperView, stylesheet
+from .shell_config import MAX_IDLE_SECONDS, parse_timer
+from .shortcut_editor import ShortcutEditor
+
+
+def label(text=""):
+    item = QLabel(text)
+    item.setTextFormat(Qt.TextFormat.PlainText)
+    item.setWordWrap(True)
+    return item
+
+
+def heading(text, role="heading"):
+    item = label(text)
+    item.setProperty("role", role)
+    return item
+
+
+class Window(QMainWindow):
+    def __init__(self, backend, engine):
+        super().__init__()
+        self.backend = backend
+        self.engine = engine
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.job = None
+        self.preferences = QSettings("OmaDialbox", "OmaDialbox")
+        self.motion = not self.preferences.value("reduceMotion", False, type=bool)
+        self.timer = QTimer(self, interval=50)
+        self.timer.timeout.connect(self.finish_job)
+        self.setWindowTitle(f"OmaDialbox {__version__}")
+        self.resize(1060, 720)
+        self.setMinimumSize(710, 525)
+        try:
+            colors = tomllib.loads((backend.current / "theme/colors.toml").read_text())
+            accent = colors.get("accent", "")
+        except (OSError, ValueError):
+            accent = ""
+        self.setStyleSheet(stylesheet(accent if isinstance(accent, str) else ""))
+
+        root = QWidget()
+        self.setCentralWidget(root)
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(24, 20, 24, 16)
+        layout.setSpacing(12)
+        header = QHBoxLayout()
+        layout.addLayout(header)
+        header.addWidget(heading("OmaDialbox", "title"), 1)
+        self.reduce_motion = QCheckBox(self.tr("Reduce motion"))
+        self.reduce_motion.setChecked(not self.motion)
+        header.addWidget(self.reduce_motion)
+        self.system = label()
+        self.system.setProperty("role", "quiet")
+        layout.addWidget(self.system)
+        body = QHBoxLayout()
+        layout.addLayout(body, 1)
+        navigation = QVBoxLayout()
+        body.addLayout(navigation)
+        search = QLineEdit(placeholderText=self.tr("Find a setting"))
+        search.setClearButtonEnabled(True)
+        navigation.addWidget(search)
+        self.navigation = QListWidget()
+        self.navigation.setFixedWidth(208)
+        self.navigation.addItems([entry.label for entry in CATALOG] + [
+            self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"),
+        ])
+        navigation.addWidget(self.navigation, 1)
+        search.textChanged.connect(self.filter_settings)
+        self.pages = SlidingPages()
+        self.pages.motion = self.motion
+        body.addWidget(self.pages, 1)
+        self.navigation.currentRowChanged.connect(self.pages.navigate)
+
+        wallpaper = self.make_page(self.tr("Wallpaper"))
+        self.path = label()
+        self.path.setProperty("role", "quiet")
+        self.path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.image = WallpaperView()
+        self.image.motion = self.motion
+        wallpaper.addWidget(self.image, 1)
+        wallpaper.addWidget(self.path)
+        self.choose = QPushButton(self.tr("Choose wallpaper…"))
+        self.choose.setProperty("role", "primary")
+        self.choose.clicked.connect(self.choose_wallpaper)
+        wallpaper.addWidget(self.choose, alignment=Qt.AlignmentFlag.AlignLeft)
+        english = QHBoxLayout()
+        layout.addLayout(english)
+        self.request = QLineEdit(placeholderText=self.tr("Set my wallpaper to mountains.jpg or lock after five minutes"))
+        english.addWidget(self.request, 1)
+        self.interpret = QPushButton(self.tr("Review request"))
+        english.addWidget(self.interpret)
+        self.interpret.clicked.connect(self.interpret_request)
+        self.request.returnPressed.connect(self.interpret_request)
+
+        shortcuts = self.make_page(self.tr("Shortcuts"))
+        self.shortcuts = ShortcutEditor()
+        self.shortcuts.review_requested.connect(self.preview_shortcut)
+        self.shortcuts.remove_requested.connect(self.remove_shortcut)
+        self.shortcuts.edit_requested.connect(self.edit_shortcut)
+        shortcuts.addWidget(self.shortcuts, 1)
+        idle_page = self.make_page(self.tr("Idle timers"))
+        self.idle = label()
+        idle_page.addWidget(self.idle)
+        row = QHBoxLayout()
+        idle_page.addLayout(row)
+        self.timer_key = QComboBox()
+        self.timer_key.addItem(self.tr("Auto-lock"), "lock")
+        self.timer_key.addItem(self.tr("Screensaver"), "screensaver")
+        row.addWidget(self.timer_key)
+        self.seconds = QSpinBox(minimum=0, maximum=MAX_IDLE_SECONDS, suffix=self.tr(" seconds"))
+        self.seconds.setSpecialValueText(self.tr("Disabled"))
+        row.addWidget(self.seconds)
+        self.review_timer = QPushButton(self.tr("Review timer"))
+        self.review_timer.setProperty("role", "primary")
+        self.review_timer.clicked.connect(self.preview_timer)
+        row.addWidget(self.review_timer)
+        self.idle_values = {}
+        self.timer_key.currentIndexChanged.connect(self.select_timer)
+        idle_page.addStretch(1)
+        dock = self.make_page(self.tr("Bar & dock"))
+        grid = QGridLayout()
+        dock.addLayout(grid)
+        self.layout_controls = {}
+        for index, (section, key, name, choices) in enumerate((
+            ("bar", "position", self.tr("Bar position"), POSITIONS),
+            ("dock", "position", self.tr("Dock position"), POSITIONS),
+            ("dock", "autohide", self.tr("Dock visibility"), (False, True)),
+        )):
+            selector = QComboBox()
+            for choice in choices:
+                title = (self.tr("Auto-hide") if choice else self.tr("Always visible")) if isinstance(choice, bool) else choice.capitalize()
+                selector.addItem(title, choice)
+            caption = label(name)
+            caption.setBuddy(selector)
+            grid.addWidget(caption, index, 0)
+            grid.addWidget(selector, index, 1)
+            button = QPushButton(self.tr("Review change"))
+            button.clicked.connect(lambda checked=False, s=section, k=key, w=selector:
+                                   self.preview_layout(s, k, w.currentData()))
+            grid.addWidget(button, index, 2)
+            self.layout_controls[section, key] = selector, button
+        grid.setColumnStretch(1, 1)
+        self.placement = LayoutView(accent if isinstance(accent, str) else "")
+        self.placement.motion = self.motion
+        dock.addWidget(self.placement, 1)
+        for selector, _ in self.layout_controls.values():
+            selector.currentIndexChanged.connect(self.update_placement)
+        self.layout_note = label(self.tr("Dock settings apply to the dock on floating workspaces."))
+        self.layout_note.setProperty("role", "quiet")
+        dock.addWidget(self.layout_note)
+        desktop = self.make_page(self.tr("Desktop configuration"))
+        self.appearance_tabs = QTabWidget()
+        desktop.addWidget(self.appearance_tabs, 3)
+        login_page = QWidget()
+        self.appearance_tabs.addTab(login_page, self.tr("Login screen"))
+        login_layout = QVBoxLayout(login_page)
+        self.sddm_theme = QComboBox(accessibleName=self.tr("SDDM login theme"))
+        login_layout.addWidget(self.sddm_theme)
+        self.sddm_preview = ScreenPreview(self.tr("Sign in"))
+        login_layout.addWidget(self.sddm_preview, 1)
+        self.sddm_caption = label()
+        login_layout.addWidget(self.sddm_caption)
+        self.login_note = label()
+        self.login_note.setProperty("role", "quiet")
+        login_layout.addWidget(self.login_note)
+        self.sddm_theme.currentTextChanged.connect(self.update_sddm_preview)
+        lock_page = QWidget()
+        self.appearance_tabs.addTab(lock_page, self.tr("Lock screen"))
+        lock_layout = QVBoxLayout(lock_page)
+        controls = QHBoxLayout()
+        lock_layout.addLayout(controls)
+        self.lock_preset = QComboBox(accessibleName=self.tr("Lock screen preset"))
+        self.lock_preset.addItem(self.tr("Custom"))
+        self.lock_preset.addItems(list(LOCK_PRESETS))
+        self.lock_preset.activated.connect(self.choose_lock_preset)
+        controls.addWidget(self.lock_preset)
+        self.lock_background = QPushButton()
+        self.lock_text = QPushButton()
+        self.lock_background.setAccessibleName(self.tr("Lock screen background color"))
+        self.lock_text.setAccessibleName(self.tr("Lock screen text color"))
+        self.lock_background.clicked.connect(lambda: self.pick_lock_color(self.lock_background))
+        self.lock_text.clicked.connect(lambda: self.pick_lock_color(self.lock_text))
+        controls.addWidget(self.lock_background)
+        controls.addWidget(self.lock_text)
+        controls.addWidget(label(self.tr("Opacity")))
+        self.lock_opacity = QSpinBox(minimum=0, maximum=100, suffix="%")
+        self.lock_opacity.setAccessibleName(self.tr("Lock screen background opacity"))
+        controls.addWidget(self.lock_opacity)
+        self.lock_preview = ScreenPreview(self.tr("Unlock"))
+        lock_layout.addWidget(self.lock_preview, 1)
+        lock_layout.addWidget(label(self.tr("Preview over your current wallpaper")))
+        self.lock_opacity.valueChanged.connect(self.update_lock_preview)
+        customize = QWidget()
+        self.appearance_tabs.addTab(customize, self.tr("Customize desktop"))
+        customize_layout = QVBoxLayout(customize)
+        text_controls = QHBoxLayout()
+        customize_layout.addLayout(text_controls)
+        text_controls.addWidget(label(self.tr("Shell text size")))
+        self.shell_text_size = QSpinBox(minimum=9, maximum=20, suffix=" px")
+        self.shell_text_size.setAccessibleName(self.tr("Omarchy shell text size"))
+        text_controls.addWidget(self.shell_text_size)
+        text_controls.addStretch()
+        wallpaper_link = QPushButton(self.tr("Wallpaper"))
+        wallpaper_link.clicked.connect(lambda: self.navigation.setCurrentRow(0))
+        text_controls.addWidget(wallpaper_link)
+        layout_link = QPushButton(self.tr("Bar & dock"))
+        layout_link.clicked.connect(lambda: self.navigation.setCurrentRow(3))
+        text_controls.addWidget(layout_link)
+        self.shell_text_preview = ScreenPreview(self.tr("Application launcher"))
+        self.shell_text_preview.field_text = self.tr("Search apps and actions")
+        customize_layout.addWidget(self.shell_text_preview, 1)
+        customize_layout.addWidget(label(self.tr("Text preview for the Omarchy shell, including the launcher and menus.")))
+        self.shell_text_size.valueChanged.connect(self.update_shell_text_preview)
+        self.appearance_apply = QPushButton(self.tr("Apply changes"))
+        self.appearance_apply.setProperty("role", "primary")
+        self.appearance_apply.clicked.connect(self.apply_appearance_selection)
+        self.appearance_tabs.currentChanged.connect(self.update_appearance_apply)
+        desktop.addWidget(self.appearance_apply, alignment=Qt.AlignmentFlag.AlignRight)
+        self.desktop = QTextEdit(readOnly=True)
+        desktop.addWidget(self.desktop, 1)
+        snapshots = self.make_page(self.tr("Snapshots"))
+        self.history = QComboBox()
+        snapshots.addWidget(self.history)
+        self.snapshot_info = label()
+        snapshots.addWidget(self.snapshot_info)
+        snapshot_actions = QHBoxLayout()
+        snapshots.addLayout(snapshot_actions)
+        self.restore = QPushButton(self.tr("Review restore"))
+        self.restore.clicked.connect(self.restore_snapshot)
+        snapshot_actions.addWidget(self.restore)
+        self.delete = QPushButton(self.tr("Review deletion…"))
+        self.delete.clicked.connect(self.review_delete)
+        snapshot_actions.addWidget(self.delete)
+        self.save = QPushButton(self.tr("Save named snapshot…"))
+        self.save.clicked.connect(self.save_snapshot)
+        snapshot_actions.addStretch(1)
+        snapshot_actions.addWidget(self.save)
+        snapshots.addStretch(1)
+        self.history.currentIndexChanged.connect(self.select_snapshot)
+        self.snapshot_rows = {}
+        health = self.make_page(self.tr("Desktop health"))
+        self.health_page = self.pages.count() - 1
+        self.health_report = QTextEdit(readOnly=True)
+        self.health_report.setAccessibleName(self.tr("Desktop health report"))
+        health.addWidget(self.health_report, 1)
+        health_actions = QHBoxLayout()
+        health.addLayout(health_actions)
+        check = QPushButton(self.tr("Run checks"))
+        check.clicked.connect(self.check_health)
+        health_actions.addWidget(check)
+        self.health_copy = QPushButton(self.tr("Copy report"))
+        self.health_copy.setEnabled(False)
+        self.health_copy.clicked.connect(self.copy_health)
+        health_actions.addWidget(self.health_copy)
+        health_actions.addStretch(1)
+        self.health_restart = QPushButton(self.tr("Review shell restart…"))
+        self.health_restart.setEnabled(False)
+        self.health_restart.clicked.connect(self.review_shell_restart)
+        health_actions.addWidget(self.health_restart)
+        self.pages.currentChanged.connect(self.check_health_on_open)
+
+        footer = QHBoxLayout()
+        layout.addLayout(footer)
+        self.status = label()
+        self.status.setProperty("role", "status")
+        footer.addWidget(self.status, 1)
+        self.undo = QPushButton(self.tr("Undo last change…"))
+        self.undo.clicked.connect(self.undo_change)
+        self.undo.setEnabled(False)
+        footer.addWidget(self.undo)
+        refresh = QPushButton(self.tr("Refresh"))
+        refresh.clicked.connect(self.refresh)
+        footer.addWidget(refresh)
+        self.progress = QProgressBar(minimum=0, maximum=0, textVisible=False)
+        self.progress.setAccessibleName(self.tr("Working"))
+        self.progress.setFixedHeight(3)
+        layout.addWidget(self.progress)
+        self.progress.hide()
+        self.reduce_motion.toggled.connect(self.set_motion)
+        self.undo_id = None
+        self.navigation.setCurrentRow(0)
+        QShortcut(QKeySequence("Ctrl+Z"), self).activated.connect(self.undo_change)
+        QShortcut(QKeySequence("Ctrl+Q"), self).activated.connect(self.close)
+        self.submit(self.startup, self.render, self.tr("Reading desktop configuration…"))
+
+    def set_motion(self, reduced):
+        self.motion = not reduced
+        self.pages.motion = self.image.motion = self.motion
+        self.placement.motion = self.motion
+        self.preferences.setValue("reduceMotion", reduced)
+        if reduced:
+            self.pages.clear_transition()
+            self.image.animation.stop()
+            self.image.update_opacity(1.0)
+            self.placement.animation.stop()
+            self.placement.set_progress(1.0)
+        self.progress.setVisible(self.motion and self.job is not None)
+
+    def make_page(self, title):
+        page = QWidget()
+        self.pages.addWidget(page)
+        contents = QVBoxLayout(page)
+        contents.setContentsMargins(16, 0, 0, 0)
+        contents.addWidget(heading(title))
+        return contents
+
+    def read_only_page(self, title):
+        contents = self.make_page(title)
+        value = QTextEdit(readOnly=True)
+        contents.addWidget(value, 1)
+        return value
+
+    def filter_settings(self, query):
+        query = query.casefold().strip()
+        visible = []
+        for index in range(self.navigation.count()):
+            item = self.navigation.item(index)
+            terms = (item.text(),)
+            if index < len(CATALOG):
+                terms += CATALOG[index].aliases + (CATALOG[index].id,)
+            elif item.text() == self.tr("Bar & dock"):
+                terms += ("position", "autohide", "visibility")
+            elif item.text() == self.tr("Health"):
+                terms += ("diagnostics", "errors", "troubleshoot", "restart", "inhibitor")
+            elif item.text() == self.tr("Desktop"):
+                terms += ("sddm", "greetd", "lock screen", "login", "appearance", "greeter")
+            matches = any(query in term.casefold() for term in terms)
+            item.setHidden(not matches)
+            if matches:
+                visible.append(index)
+        if visible and self.navigation.currentRow() not in visible:
+            motion = self.pages.motion
+            self.pages.motion = False
+            self.navigation.setCurrentRow(visible[0])
+            self.pages.motion = motion
+
+    def startup(self):
+        problem = ""
+        try:
+            self.engine.initialize()
+        except (ConfigError, OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as exc:
+            problem = str(exc)
+        return (*self.load(), problem)
+
+    def load(self):
+        return self.backend.inspect(), self.engine.snapshots()
+
+    def refresh(self):
+        if self.pages.currentIndex() == self.health_page:
+            self.check_health()
+            return
+        self.submit(self.load, self.render, self.tr("Reading desktop configuration…"))
+
+    def check_health_on_open(self, index):
+        if index == self.health_page:
+            self.check_health()
+
+    def check_health(self):
+        self.submit(lambda: inspect_health(self.backend, self.engine), self.render_health,
+                    self.tr("Checking the desktop…"))
+
+    def render_health(self, checks, can_restart, message=""):
+        self.health_report.setPlainText(format_report(self.backend, checks))
+        self.health_copy.setEnabled(True)
+        self.health_restart.setEnabled(can_restart)
+        self.status.setText(message or self.tr("Health checks complete."))
+
+    def copy_health(self):
+        QApplication.clipboard().setText(self.health_report.toPlainText())
+        self.status.setText(self.tr("Health report copied."))
+
+    def review_shell_restart(self):
+        dialog = QDialog(self)
+        title = self.tr("Restart the Omarchy shell?")
+        dialog.setWindowTitle(title)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(heading(title))
+        layout.addWidget(label(self.tr("The bar, notifications and wallpaper may disappear briefly. "
+                                       "OmaDialbox will check that the shell answers again.")))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        buttons.addButton(self.tr("Restart shell"), QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(480, 195)
+        if self.animate_dialog(dialog) == QDialog.DialogCode.Accepted:
+            self.submit(self.restart_and_check, self.render_health, self.tr("Restarting the Omarchy shell…"))
+
+    def restart_and_check(self):
+        restart_shell(self.backend)
+        return (*inspect_health(self.backend, self.engine), self.tr("The shell restarted and answered."))
+
+    def render(self, info, snapshots, message=""):
+        self.system.setText(self.tr("Omarchy %1 · %2 · Hyprland %3 · %4").replace(
+            "%1", info["omarchy"]).replace("%2", info["architecture"]).replace(
+            "%3", info["config_format"] or self.tr("config unavailable")).replace(
+            "%4", self.tr("Shell connected") if info["shell_running"] else self.tr("Shell unavailable")))
+        self.path.setText(info["wallpaper"] or self.tr("No wallpaper symlink found"))
+        self.image.show_media(info["wallpaper"])
+        self.shortcuts.load(info["shortcuts"], info["managed_shortcuts"], info["shortcuts_writable"],
+                            info["shortcut_commands"])
+        idle = info["idle"] or {}
+        self.idle_values = idle
+        self.select_timer()
+        timers = "\n".join(f"{name.capitalize()}   {value} seconds" for name, value in idle.items())
+        state = self.tr("Stay Awake is active") if info["stay_awake"] else ""
+        self.idle.setText("\n".join(filter(None, (timers, info["idle_source"], state, info["idle_error"]))))
+        desktop = [
+            self.tr("Omarchy source") + "\n" + info["omarchy_source"],
+            self.tr("Login manager") + "\n" + (info["login_manager"] or self.tr("Unavailable")),
+        ]
+        monitors = info["monitors"]
+        screens = [
+            f"{monitor['name']}   {monitor['width']}×{monitor['height']}   "
+            f"{monitor['refreshRate']:.0f} Hz   {monitor['scale']}×"
+            for monitor in monitors
+        ] if isinstance(monitors, list) else []
+        desktop.append(self.tr("Monitors") + "\n" + ("\n".join(screens) or self.tr("Hyprland is unreachable.")))
+        self.desktop.setPlainText("\n\n".join(desktop))
+        self.render_appearance(info)
+        for (section, key), (selector, button) in self.layout_controls.items():
+            values = info[section] if isinstance(info[section], dict) else {}
+            default = False if key == "autohide" else "top" if section == "bar" else "bottom"
+            index = selector.findData(values.get(key, default))
+            selector.setCurrentIndex(index if index >= 0 else 0)
+            selector.setEnabled(info["layout_writable"][section])
+            button.setEnabled(selector.isEnabled())
+        layout_ready = any(info["layout_writable"].values())
+        selected_snapshot = self.history.currentData()
+        self.snapshot_rows = {row[0]: row for row in snapshots}
+        if self.undo_id not in self.snapshot_rows:
+            self.undo_id = None
+        self.history.clear()
+        for ident, name, created, version, theme in snapshots:
+            self.history.addItem(f"#{ident}  {name}", ident)
+        if selected_snapshot in self.snapshot_rows:
+            self.history.setCurrentIndex(self.history.findData(selected_snapshot))
+        self.select_snapshot()
+        supported = info["wallpaper_writable"]
+        self.choose.setEnabled(supported)
+        self.choose.setToolTip("" if supported else self.tr("A supported Omarchy version and current wallpaper are required."))
+        self.request.setEnabled(supported or info["idle_writable"] or layout_ready)
+        self.interpret.setEnabled(self.request.isEnabled())
+        self.review_timer.setEnabled(info["idle_writable"])
+        self.review_timer.setToolTip("" if info["idle_writable"] else self.tr("A valid user shell.json and idle service are required."))
+        self.timer_key.setEnabled(info["idle_writable"])
+        self.seconds.setEnabled(info["idle_writable"])
+        self.save.setEnabled(supported)
+        self.undo.setEnabled(self.backend.supported_version() and self.undo_id is not None)
+        if message:
+            self.status.setText(message)
+        elif not self.backend.supported_version():
+            self.status.setText(self.tr("Editing is available on Omarchy 4.5 and 4.6 on x86-64."))
+        elif not info["shell_running"]:
+            self.status.setText(self.tr("Shell offline. Saved changes take effect at its next start."))
+        else:
+            self.status.clear()
+
+    def submit(self, work, received, message):
+        if self.job is not None:
+            return
+        self.status.setText(message)
+        self.progress.setVisible(self.motion)
+        self.job = (self.pool.submit(work), received)
+        self.timer.start()
+
+    def finish_job(self):
+        future, received = self.job
+        if not future.done():
+            return
+        self.timer.stop()
+        self.progress.hide()
+        self.job = None
+        try:
+            result = future.result()
+        except AmbiguousWallpaper as exc:
+            choices = [str(path) for path in exc.matches]
+            choice, ok = QInputDialog.getItem(self, self.tr("Choose wallpaper"),
+                                               self.tr("Matching files"), choices, editable=False)
+            if ok:
+                self.preview_wallpaper(Path(choice))
+        except Exception as exc:
+            self.status.setText(str(exc))
+            if self.pages.currentIndex() == 1:
+                self.shortcuts.note.setText(str(exc))
+        else:
+            received(*result if isinstance(result, tuple) else (result,))
+
+    def choose_wallpaper(self):
+        filters = "Wallpaper (" + " ".join("*" + ext for ext in sorted(MEDIA)) + ")"
+        file, _ = QFileDialog.getOpenFileName(self, self.tr("Choose wallpaper"),
+                                             str(self.backend.home / "Pictures"), filters)
+        if file:
+            self.preview_wallpaper(Path(file))
+
+    def preview_wallpaper(self, path):
+        self.submit(lambda: self.engine.preview(path), self.review, self.tr("Checking wallpaper…"))
+
+    def interpret_request(self):
+        request = self.request.text()
+
+        def preview():
+            timer = parse_timer(request)
+            if timer is not None:
+                return self.engine.preview_idle(*timer)
+            position = re.fullmatch(r"(?:move|set) (?:the )?(bar|dock)(?: position)? to (?:the )?(top|bottom|left|right)",
+                                    request.strip().lower())
+            if position:
+                return self.engine.preview_layout(position[1], "position", position[2])
+            autohide = re.fullmatch(r"(?:turn |set )?(?:the )?dock auto[- ]?hide (on|off)", request.strip().lower())
+            if autohide:
+                return self.engine.preview_layout("dock", "autohide", autohide[1] == "on")
+            return self.engine.preview(parse(request, self.backend.folders()))
+
+        self.submit(preview, self.review, self.tr("Checking your request…"))
+
+    def select_timer(self):
+        self.seconds.setValue(self.idle_values.get(self.timer_key.currentData(), 0))
+
+    def preview_timer(self):
+        key, seconds = self.timer_key.currentData(), self.seconds.value()
+        self.submit(lambda: self.engine.preview_idle(key, seconds), self.review,
+                    self.tr("Checking idle settings…"))
+
+    def preview_layout(self, section, key, value):
+        self.submit(lambda: self.engine.preview_layout(section, key, value), self.review,
+                    self.tr("Checking layout…"))
+
+    def preview_shortcut(self, combo, description, command, keycode):
+        self.submit(lambda: self.engine.preview_binding(combo, description, command, keycode),
+                    self.review, self.tr("Checking for shortcut conflicts…"))
+
+    def remove_shortcut(self, combo):
+        self.submit(lambda: self.engine.preview_binding(combo), self.review,
+                    self.tr("Checking the shortcut override…"))
+
+    def edit_shortcut(self, old, new, name, command, keycode, source):
+        self.submit(lambda: self.engine.preview_binding(new, name, command, keycode,
+                                                        move_from=old, expected_source=source),
+                    self.review, self.tr("Checking the old and new shortcuts…"))
+
+    def render_appearance(self, info):
+        self.sddm_theme.clear()
+        for theme in info["sddm_themes"]:
+            if theme not in PALETTES:
+                self.sddm_theme.addItem(theme, theme)
+        if info["sddm_writable"]:
+            for theme, (name, *_) in PALETTES.items():
+                self.sddm_theme.addItem(name + " · OmaDialbox", theme)
+        selected = (info["sddm_theme"] or "").rstrip("/")
+        index = self.sddm_theme.findData(selected)
+        self.sddm_theme.setCurrentIndex(index)
+        self.sddm_theme.setEnabled(info["sddm_writable"] and self.sddm_theme.count() > 0)
+        self.update_sddm_preview(self.sddm_theme.currentText())
+        if info["login_manager"] == "sddm":
+            if self.sddm_theme.isEnabled():
+                login_note = self.tr("Bundled themes install on Apply. The selection takes effect the next time the greeter starts.")
+            else:
+                login_note = self.tr("SDDM theme editing requires the standard theme directory and polkit.")
+        else:
+            login_note = self.tr("The SDDM theme selector is only available on desktops that use SDDM.")
+        self.login_note.setText(info["appearance_error"] or login_note)
+        style = info["lock_style"]
+        for button, name, default in ((self.lock_background, "background", "#202428"),
+                                      (self.lock_text, "text", "#f2f5f7")):
+            value = QColor(str(style.get(name, default)))
+            self.set_lock_color(button, value.name() if value.isValid() else default)
+        opacity = style.get("background-alpha", 0.8)
+        self.lock_preset.setCurrentIndex(0)
+        self.lock_opacity.setValue(round(opacity * 100) if isinstance(opacity, (int, float)) else 80)
+        for widget in (self.lock_preset, self.lock_background, self.lock_text, self.lock_opacity):
+            widget.setEnabled(info["lock_writable"])
+        self.lock_preview.motion = self.motion
+        self.lock_preview.show_media(info["wallpaper"])
+        self.shell_text_size.setValue(info["shell_text_size"])
+        self.shell_text_size.setEnabled(info["lock_writable"])
+        self.shell_text_preview.motion = self.motion
+        self.shell_text_preview.show_media(info["wallpaper"])
+        self.update_shell_text_preview(self.shell_text_size.value())
+        self.update_lock_preview()
+        self.update_appearance_apply()
+
+    def choose_lock_preset(self):
+        preset = LOCK_PRESETS.get(self.lock_preset.currentText())
+        if preset:
+            background, text, opacity = preset
+            self.set_lock_color(self.lock_background, background)
+            self.set_lock_color(self.lock_text, text)
+            self.lock_opacity.setValue(opacity)
+            self.update_lock_preview()
+
+    def pick_lock_color(self, button):
+        selected = QColorDialog.getColor(QColor(button.property("selectedColor")), self, button.accessibleName())
+        if selected.isValid():
+            self.set_lock_color(button, selected.name())
+            self.update_lock_preview()
+
+    def set_lock_color(self, button, color):
+        button.setProperty("selectedColor", color)
+        name = self.tr("Background") if button is self.lock_background else self.tr("Text")
+        button.setText(f"{name}  {color}")
+
+    def update_lock_preview(self):
+        background = QColor(self.lock_background.property("selectedColor") or "")
+        foreground = QColor(self.lock_text.property("selectedColor") or "")
+        if background.isValid() and foreground.isValid():
+            background.setAlphaF(self.lock_opacity.value() / 100)
+            self.lock_preview.panel = background
+            self.lock_preview.ink = foreground
+            self.lock_preview.update()
+
+    def update_sddm_preview(self, theme):
+        theme = self.sddm_theme.currentData() or ""
+        palette = PALETTES.get(theme)
+        if palette:
+            _, background, panel, ink, _ = palette
+            self.sddm_preview.show_media(None)
+            self.sddm_preview.canvas_color = QColor(background)
+            self.sddm_preview.panel = QColor(panel)
+            self.sddm_preview.ink = QColor(ink)
+            self.sddm_preview.filename = ""
+            self.sddm_preview.draw_panel = True
+            self.sddm_preview.update()
+            self.sddm_caption.setText(self.tr("Bundled theme preview"))
+            self.update_appearance_apply()
+            return
+        self.sddm_preview.canvas_color = QColor("#101718")
+        self.sddm_preview.panel = QColor("#243032")
+        self.sddm_preview.ink = QColor("#f2f5f7")
+        path, screenshot = sddm_preview_asset(self.backend.sddm_themes, theme)
+        self.sddm_preview.motion = self.motion
+        self.sddm_preview.draw_panel = path is not None and not screenshot
+        self.sddm_preview.show_media(path)
+        if path is None:
+            self.sddm_preview.filename = self.tr("No still preview is available for this theme.")
+        self.sddm_preview.update()
+        self.sddm_caption.setText(self.tr("Installed theme screenshot") if screenshot else
+                                  self.tr("Theme background with illustrative sign-in panel") if path else "")
+        self.update_appearance_apply()
+
+    def update_appearance_apply(self):
+        if not hasattr(self, "appearance_apply"):
+            return
+        enabled = (self.sddm_theme.isEnabled() and bool(self.sddm_theme.currentText())
+                   if self.appearance_tabs.currentIndex() == 0 else self.lock_background.isEnabled())
+        if self.appearance_tabs.currentIndex() == 2:
+            enabled = self.shell_text_size.isEnabled()
+        self.appearance_apply.setEnabled(enabled)
+
+    def update_shell_text_preview(self, size):
+        self.shell_text_preview.text_size = size
+        self.shell_text_preview.update()
+
+    def apply_appearance_selection(self):
+        if self.appearance_tabs.currentIndex() == 0:
+            self.preview_sddm()
+        elif self.appearance_tabs.currentIndex() == 1:
+            self.preview_lock()
+        else:
+            size = self.shell_text_size.value()
+            self.submit(lambda: self.engine.preview_shell_text_size(size), self.review,
+                        self.tr("Checking desktop appearance…"))
+
+    def preview_sddm(self):
+        theme = self.sddm_theme.currentData()
+        self.submit(lambda: self.engine.preview_sddm(theme), self.review, self.tr("Checking the SDDM theme…"))
+
+    def preview_lock(self):
+        background = self.lock_background.property("selectedColor")
+        text = self.lock_text.property("selectedColor")
+        opacity = self.lock_opacity.value()
+        self.submit(lambda: self.engine.preview_lock_style(background, text, opacity),
+                    self.review, self.tr("Checking lock appearance…"))
+
+    def update_placement(self):
+        bar, dock, autohide = (selector.currentData() for selector, _ in self.layout_controls.values())
+        self.placement.show_layout(bar, dock, autohide)
+
+    def save_snapshot(self):
+        name, ok = QInputDialog.getText(self, self.tr("Save snapshot"), self.tr("Name"))
+        if ok:
+            self.submit(lambda: self.save_and_load(name), self.render, self.tr("Archiving wallpaper…"))
+
+    def save_and_load(self, name):
+        ident = self.engine.save(name)
+        return (*self.load(), self.tr("Saved snapshot %1.").replace("%1", str(ident)))
+
+    def restore_snapshot(self):
+        ident = self.history.currentData()
+        if ident is not None:
+            self.preview_restore(ident)
+
+    def select_snapshot(self):
+        selected = self.snapshot_rows.get(self.history.currentData())
+        self.delete.setEnabled(selected is not None)
+        self.restore.setEnabled(selected is not None and self.backend.supported_version())
+        if selected is None:
+            self.snapshot_info.setText(self.tr("No saved snapshots. Choose Apply with snapshot when reviewing a change."))
+            return
+        _, _, created, version, scope = selected
+        self.snapshot_info.setText(f"{scope}\nOmarchy {version}   ·   {created} UTC")
+
+    def review_delete(self):
+        selected = self.snapshot_rows.get(self.history.currentData())
+        if selected is None:
+            return
+        ident, name, created, version, scope = selected
+        dialog = QDialog(self)
+        title = self.tr("Delete snapshot?")
+        dialog.setWindowTitle(title)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(heading(title))
+        layout.addWidget(label(f"#{ident}  {name}\n{scope}   ·   Omarchy {version}\n{created} UTC"))
+        layout.addWidget(label(self.tr("This removes the restore point. Your desktop stays as it is.")))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        remove = buttons.addButton(self.tr("Delete snapshot"), QDialogButtonBox.ButtonRole.DestructiveRole)
+        remove.setProperty("role", "danger")
+        remove.clicked.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(450, 220)
+        if self.animate_dialog(dialog) == QDialog.DialogCode.Accepted:
+            self.submit(lambda: self.delete_and_load(ident), self.render, self.tr("Deleting snapshot…"))
+
+    def delete_and_load(self, ident):
+        self.engine.delete_snapshot(ident)
+        return (*self.load(), self.tr("Deleted snapshot %1.").replace("%1", str(ident)))
+
+    def undo_change(self):
+        if self.undo_id is not None and self.job is None:
+            self.preview_restore(self.undo_id)
+
+    def preview_restore(self, ident):
+        self.submit(lambda: self.engine.restore_preview(ident), self.review,
+                    self.tr("Comparing snapshot with the desktop…"))
+
+    def review(self, plan):
+        dialog = QDialog(self)
+        if isinstance(plan, BindingPlan):
+            title = self.tr("Review shortcut") if plan.operation == "Apply" else self.tr("Review shortcut restore")
+        elif isinstance(plan, IdlePlan):
+            title = self.tr("Review %1").replace("%1", plan.setting.lower())
+        elif isinstance(plan, AppearancePlan):
+            title = {"sddm": self.tr("Review login theme"), "lock": self.tr("Review lock style"),
+                     "desktop": self.tr("Review shell text size")}[plan.before.appearance]
+        else:
+            title = self.tr("Review wallpaper change")
+        dialog.setWindowTitle(title)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(heading(title))
+        if not isinstance(plan, (IdlePlan, BindingPlan, AppearancePlan)):
+            image = WallpaperView()
+            image.motion = self.motion
+            image.show_media(plan.source or plan.after.link)
+            layout.addWidget(image)
+        details = describe(plan)
+        diff = plan.diff if isinstance(plan, (IdlePlan, BindingPlan, AppearancePlan)) else ""
+        summary = label(details.removesuffix(diff).strip() if diff else details)
+        summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(summary)
+        if diff:
+            disclosure = QCheckBox(self.tr("Show file changes"))
+            disclosure.setChecked(plan.operation == "Restore")
+            layout.addWidget(disclosure)
+            changes = QTextEdit(readOnly=True, plainText=diff)
+            changes.setMinimumHeight(0)
+            changes.setMaximumHeight(220 if disclosure.isChecked() else 0)
+            changes.setFrameStyle(0)
+            layout.addWidget(changes)
+            expand = QPropertyAnimation(changes, b"maximumHeight", dialog)
+            expand.setDuration(220)
+            expand.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+            def show_diff(visible):
+                height = 220 if visible else 0
+                expand.stop()
+                if self.motion:
+                    expand.setStartValue(changes.maximumHeight())
+                    expand.setEndValue(height)
+                    expand.start()
+                else:
+                    changes.setMaximumHeight(height)
+
+            disclosure.toggled.connect(show_diff)
+        layout.addStretch(1)
+        layout.addWidget(label(self.tr("Save a snapshot to keep an undo point in your history.")))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        apply_button = buttons.addButton(
+            self.tr("Apply with snapshot") if plan.operation == "Apply" else self.tr("Restore with snapshot"),
+            QDialogButtonBox.ButtonRole.AcceptRole,
+        )
+        no_snapshot = buttons.addButton(
+            self.tr("Apply without snapshot") if plan.operation == "Apply" else self.tr("Restore without snapshot"),
+            QDialogButtonBox.ButtonRole.ActionRole,
+        )
+        apply_button.setProperty("role", "primary")
+        apply_button.setDefault(True)
+        buttons.accepted.connect(dialog.accept)
+        no_snapshot.clicked.connect(lambda: dialog.done(2))
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(740, 510)
+        self.status.clear()
+        choice = self.animate_dialog(dialog)
+        if choice in (QDialog.DialogCode.Accepted, 2):
+            keep_snapshot = choice == QDialog.DialogCode.Accepted
+            self.submit(lambda: self.apply_and_load(plan, keep_snapshot), self.applied,
+                        self.tr("Applying and verifying changes…"))
+
+    def animate_dialog(self, dialog):
+        if self.motion:
+            fade = QGraphicsOpacityEffect(dialog)
+            dialog.setGraphicsEffect(fade)
+            reveal = QPropertyAnimation(fade, b"opacity", dialog)
+            reveal.setDuration(190)
+            reveal.setStartValue(0.0)
+            reveal.setEndValue(1.0)
+            reveal.setEasingCurve(QEasingCurve.Type.OutCubic)
+            reveal.finished.connect(lambda: dialog.setGraphicsEffect(None))
+            QTimer.singleShot(0, reveal.start)
+        return dialog.exec()
+
+    def apply_and_load(self, plan, keep_snapshot):
+        ident = self.engine.apply(plan, keep_snapshot)
+        timing = plan.before.appearance if isinstance(plan, AppearancePlan) else ("live" if plan.live else "offline")
+        return ident, timing, *self.load()
+
+    def applied(self, ident, timing, info, snapshots):
+        self.shortcuts.finish_move()
+        if ident:
+            self.undo_id = ident
+        elif ident == 0:
+            self.undo_id = None
+        confirmation = {
+            "live": self.tr("Change verified."),
+            "offline": self.tr("Saved for the next shell start."),
+            "sddm": self.tr("Saved for the next SDDM greeter start."),
+            "lock": self.tr("Lock style saved. Check it the next time you lock."),
+            "desktop": self.tr("Omarchy shell text size saved."),
+        }[timing]
+        if ident is None:
+            message = self.tr("Configuration already matches.")
+        elif ident == 0:
+            message = confirmation + " " + self.tr("No undo snapshot saved.")
+        else:
+            message = confirmation + " " + self.tr("Undo snapshot %1.").replace("%1", str(ident))
+        self.render(info, snapshots, message)
+
+    def closeEvent(self, event):
+        if self.job is not None:
+            event.ignore()
+        else:
+            self.pool.shutdown()
+            super().closeEvent(event)
+
+
+def run(backend, engine):
+    QGuiApplication.setDesktopFileName("omarchy-configurator")
+    QGuiApplication.setApplicationName("OmaDialbox")
+    app = QApplication([])
+    window = Window(backend, engine)
+    window.show()
+    return app.exec()

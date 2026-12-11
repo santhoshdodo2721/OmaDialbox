@@ -1,0 +1,31 @@
+# Python environments, caches, and packaging
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.venv/
+build/
+dist/
+
+# npm and Arch build output
+node_modules/
+npm-debug.log*
+/pkg/
+/src/
+*.pkg.tar.*
+*.tgz
+
+# Local credentials, settings, and recovery data
+.env
+.env.*
+!.env.example
+.npmrc
+/.agents/
+/.codex/
+/.aws/
+*.sqlite3
+*.sqlite3-*

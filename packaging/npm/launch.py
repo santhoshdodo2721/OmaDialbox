@@ -1,0 +1,34 @@
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.argv[0] = "OmaDialbox"
+
+from omarchy_configurator.cli import main
+
+
+def install_desktop_entry(executable):
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    desktop = data_home / "applications/omarchy-configurator.desktop"
+    if desktop.exists():
+        return
+    if "\n" in executable or "\r" in executable:
+        return
+    entry = executable.replace("%", "%%")
+    entry = "".join("\\" + char if char in '\\"$`' else char for char in entry)
+    template = Path(__file__).resolve().parent.parent / desktop.name
+    try:
+        text = template.read_text().replace("Exec=OmaDialbox\n", f'Exec="{entry}"\n')
+        desktop.parent.mkdir(parents=True, exist_ok=True)
+        with desktop.open("x", encoding="utf-8") as file:
+            file.write(text)
+    except OSError:
+        # The desktop menu is optional when running directly from the terminal.
+        pass
+
+
+if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
+    install_desktop_entry(entry)
+
+raise SystemExit(main())
