@@ -75,7 +75,17 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     assert window.navigation.item(window.plugins_page).text() == "Plugins"
     window.navigation.setCurrentRow(window.plugins_page)
     browser = window.plugin_browser
-    browser.load([Plugin("local.clock", "Clock", ("bar-widget",), False, True, "Installed", tmp_path)], True, "")
+    browser.load([
+        Plugin("omarchy.clock", "Default Clock", ("bar-widget",), True, True, "Built-in", None),
+        Plugin("local.clock", "Clock", ("bar-widget",), False, True, "Installed", tmp_path),
+    ], True, "")
+    browser.scope.setCurrentIndex(browser.scope.findData("default"))
+    assert browser.list.count() == 1
+    assert browser.selected().id == "omarchy.clock"
+    assert not browser.buttons["remove"].isEnabled()
+    browser.scope.setCurrentIndex(browser.scope.findData("installed"))
+    assert browser.list.count() == 1
+    assert browser.selected().id == "local.clock"
     assert browser.buttons["enable"].isEnabled()
     assert browser.buttons["remove"].isEnabled()
     browser.search.setText("missing")

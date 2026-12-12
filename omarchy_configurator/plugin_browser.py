@@ -29,7 +29,8 @@ class PluginBrowser(QWidget):
         self.search.textChanged.connect(self.filter)
         filters.addWidget(self.search, 1)
         self.scope = QComboBox()
-        for title, scope in ((self.tr("All plugins"), "all"), (self.tr("User plugins"), "user"),
+        for title, scope in ((self.tr("All plugins"), "all"), (self.tr("Default plugins"), "default"),
+                             (self.tr("Installed plugins"), "installed"),
                              (self.tr("Enabled"), "enabled"), (self.tr("Disabled"), "disabled")):
             self.scope.addItem(title, scope)
         self.scope.currentIndexChanged.connect(self.filter)
@@ -89,7 +90,8 @@ class PluginBrowser(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for plugin in self.plugins:
-            if ((scope == "user" and plugin.source == "Built-in") or
+            if ((scope == "default" and plugin.source != "Built-in") or
+                    (scope == "installed" and plugin.source == "Built-in") or
                     (scope == "enabled" and plugin.enabled is not True) or
                     (scope == "disabled" and plugin.enabled is not False)):
                 continue

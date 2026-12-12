@@ -96,7 +96,7 @@ If the global command is missing, check that `$(npm prefix -g)/bin` is on your P
 
 ### Manage installed plugins
 
-Open **Plugins** below **Themes** to search and filter the shell inventory. Enable or disable a plugin, choose a bar section when enabling a widget, update a Git-managed plugin, validate its files, open its folder, or uninstall it after reviewing the prompt.
+Open **Plugins** below **Themes** and choose **Default plugins** for Omarchy’s built-in plugins or **Installed plugins** for additions, including local and linked plugins. Search within either view. Enable or disable a plugin, choose a bar section when enabling a widget, update a Git-managed plugin, validate its files, open its folder, or uninstall it after reviewing the prompt.
 
 **Browse marketplace** opens the official catalogue. **Add from GitHub** uses Omarchy’s installer with activation left for a separate review. If a plugin is on disk but the shell has yet to discover it, use **Rescan shell** and check its status again. When the shell is unavailable, the page shows user plugin folders with unknown status. Use **Health** to inspect the shell and review a restart. Plugin operations use Omarchy’s own tools and are separate from OmaDialbox snapshots.
 
