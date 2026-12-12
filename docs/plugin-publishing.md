@@ -4,7 +4,7 @@ Reference: https://plugins.omarchy.org/publish.html
 
 The public repository root is the plugin. Keep `manifest.json`, `BarWidget.qml`,
 `i18n/en.json`, `packaging/plugin-launch.sh`, `README.md`, and `LICENSE` together.
-Its permanent ID is `santhoshdodo2721.omadialbox`; the plugin version is 0.6.25.
+Its permanent ID is `santhoshdodo2721.omadialbox`. The plugin version is 1.0.0.
 
 The plugin uses Omarchy's `Ui.BarWidget` and `Ui.WidgetButton`, inherits theme,
 transparent-bar and vertical-bar behavior, and launches through the scoped bar
@@ -66,5 +66,7 @@ compatibility checks and the security baseline; a marketplace maintainer must
 approve the exact checked commit before listing. Pushing to GitHub or publishing
 to npm does not submit or approve a marketplace listing.
 
-For later updates, use the marketplace verification/update form with the same
-plugin ID, repository URL, and exact new commit SHA.
+For the existing listing, choose **Verify and publish a newer upstream commit**
+in the [Marketplace update form](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml).
+Enter the same plugin ID, repository root URL, and the full SHA of the current
+public default-branch commit. A maintainer approves the update after the checks.

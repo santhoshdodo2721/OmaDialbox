@@ -14,6 +14,23 @@ OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, a
 
 The animation shows the actual app with a sample plugin inventory. **Reduce motion** switches themes and pages without animation. Lock and SDDM selectors include Arctic, Slate, Plum, and High contrast presets. The lock preview reports text contrast.
 
+<details>
+<summary>Setup and plugin screenshots</summary>
+
+**First launch** shows a live preview of your selected theme beside bar shortcut placement.
+
+![First-launch theme and bar shortcut setup](docs/images/first-launch.png)
+
+**Default plugins** shows the built-in Omarchy widgets and services.
+
+![Default plugins view showing Clock and Workspaces](docs/images/default-plugins.png)
+
+**Installed plugins** shows additions and their available management actions.
+
+![Installed plugins view showing Weather and OmaDialbox](docs/images/installed-plugins.png)
+
+</details>
+
 The appearance selector includes Midnight, Forest, Plum, Amber, Paper, Arctic,
 and High contrast, plus Desktop/Light/Dark and an imported desktop palette.
 Theme changes fade briefly when motion is enabled. These app themes are built
@@ -151,6 +168,19 @@ The plugin requires Omarchy's shell plugin API and OmaDialbox 0.6.25 or newer. I
 
 For plugin validation, compatibility checks, and marketplace submission, see
 [plugin publishing instructions](docs/plugin-publishing.md).
+
+<details>
+<summary>Marketplace update screenshots</summary>
+
+The checker recognizes the existing OmaDialbox plugin ID.
+
+![Marketplace check passes with a note that the OmaDialbox plugin ID already exists](docs/images/marketplace-check.png)
+
+Use **Verify or update listing** to submit the new GitHub commit for review. [Marketplace update form](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml)
+
+![Marketplace publishing guide with the Verify or update listing button](docs/images/marketplace-update.png)
+
+</details>
 
 After npm installation, the first launch with a supported Omarchy shell connected shows a one-time setup prompt. In that prompt, choose **Left**, **Center**, **Right**, or **No shortcut**. Click the gear icon on the bar to open OmaDialbox. Use the **Bar shortcut settings** gear in the bottom-right corner of the app to move or disable it later. This also works with the npm installation and uses the installed launcher path.
 
