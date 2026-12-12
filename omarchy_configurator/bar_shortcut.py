@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 
 from .appearance import read_regular, replace_regular
@@ -43,42 +44,34 @@ def configure(backend, placement):
     if not launcher or not Path(launcher).is_file() or not os.access(launcher, os.X_OK):
         raise ConfigError("Could not find the installed OmaDialbox launcher.")
     qml = """import QtQuick
-import Quickshell.Io
-import qs.Commons
-import qs.Ui
+import qs.Ui as Ui
 
-BarWidget {
+Ui.BarWidget {
     id: root
     moduleName: "local.omadialbox"
-    implicitWidth: button.implicitWidth
-    implicitHeight: button.implicitHeight
+    implicitWidth: root.vertical ? root.barSize : button.implicitWidth
+    implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
-    Process {
-        id: launcher
-        command: [LAUNCHER_PATH]
-    }
-
-    BarIconButton {
+    Ui.WidgetButton {
         id: button
         anchors.fill: parent
         bar: root.bar
-        slotSize: Math.min(14, Style.bar.statusSlot)
-        opticalSize: 10
-        iconComponent: Text {
-            text: "⚙"
-            color: button.foreground
-            font.pixelSize: 10
-            textFormat: Text.PlainText
-        }
+        text: "⚙"
+        horizontalMargin: 4
         tooltipText: "Open OmaDialbox"
-        onPressed: if (!launcher.running) launcher.running = true
+        onPressed: function(mouseButton) {
+            if (mouseButton !== Qt.LeftButton || !root.bar) return
+            // qmllint disable missing-property
+            root.bar.run(LAUNCHER_COMMAND)
+            // qmllint enable missing-property
+        }
     }
 }
-""".replace("LAUNCHER_PATH", json.dumps(launcher))
+""".replace("LAUNCHER_COMMAND", json.dumps(shlex.quote(launcher)))
     directory.mkdir(parents=True, exist_ok=True)
     replace_regular(directory / "Shortcut.qml", qml.encode(), 0o644)
     replace_regular(directory / "manifest.json", manifest, 0o644)
-    command("omarchy", "shell", "shell", "rescanPlugins")
+    command("omarchy-shell", "shell", "rescanPlugins")
     # Omarchy clamps the index to the section length, beyond its default anchor.
     edge_index = {"left": "0", "right": "2147483647"}.get(placement)
     edge = ("--index", edge_index) if edge_index is not None else ()

@@ -19,7 +19,9 @@
     "packaging/npm/launch.py",
     "packaging/omarchy-configurator.desktop",
     "OMARCHY-SOURCES.md",
-    "docs/screenshot.png",
+    "docs/walkthrough.gif",
+    "docs/images/*.png",
+    "docs/plugin-publishing.md",
     "packaging/npm/runtime"
   ],
   "scripts": {

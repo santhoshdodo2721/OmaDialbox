@@ -1,6 +1,6 @@
 # OmaDialbox
 
-![Animated walkthrough showing first-launch theme and bar placement, the default and installed plugin views, and a switch to the Paper theme](https://raw.githubusercontent.com/santhoshdodo2721/OmaDialbox/refs/tags/v1.0.0/docs/walkthrough.gif)
+![Animated walkthrough showing first-launch theme and bar placement, the default and installed plugin views, and a switch to the Paper theme](docs/walkthrough.gif)
 
 Type `OmaDialbox` to open the desktop app after installing it. You can also open **OmaDialbox** from the application launcher.
 
@@ -28,6 +28,10 @@ The animation shows the actual app with a sample plugin inventory. **Reduce moti
 **Installed plugins** shows additions and their available management actions.
 
 ![Installed plugins view showing Weather and OmaDialbox](docs/images/installed-plugins.png)
+
+**Themes** previews installed palettes before you apply them to the app.
+
+![Themes view showing a preview of an installed palette](docs/images/themes.png)
 
 </details>
 

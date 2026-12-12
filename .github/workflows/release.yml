@@ -22,6 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -66,11 +67,28 @@ jobs:
           echo "github_artifact=$GITHUB_WORKSPACE/dist/$github_artifact" >> "$GITHUB_OUTPUT"
           (cd dist && sha256sum "$public_artifact" > "$public_artifact.sha256")
 
+      - name: Verify offline installation
+        env:
+          PUBLIC_ARCHIVE: ${{ steps.build.outputs.public_artifact }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          install_dir=$(mktemp -d "$RUNNER_TEMP/omadialbox-test.XXXXXXXX")
+          cd "$install_dir"
+          npm install --offline --ignore-scripts --no-audit --no-fund "$PUBLIC_ARCHIVE"
+          test "$(./node_modules/.bin/OmaDialbox --version)" = "OmaDialbox $VERSION"
+
       - name: Create GitHub Release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v${{ steps.build.outputs.version }}"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to a different commit. Use a new package version."
+              exit 1
+            fi
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "GitHub Release $tag already exists. Keeping its published assets."
           else
@@ -89,7 +107,7 @@ jobs:
           node packaging/npm/publish.cjs "${{ steps.build.outputs.github_artifact }}" https://npm.pkg.github.com
 
       - name: Check npmjs publishing secret
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         id: npm_token
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -102,7 +120,7 @@ jobs:
           fi
 
       - name: Publish to npmjs.com
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.npm_token.outputs.configured == 'true' }}
+        if: ${{ !cancelled() && steps.release.outcome == 'success' && steps.npm_token.outputs.configured == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |

@@ -4,6 +4,9 @@ set -euo pipefail
 entry="$(readlink -f -- "$0")"
 launcher="$(dirname -- "$entry")/launch.py"
 python=/usr/bin/python
+if [[ ! -x "$python" ]]; then
+    python=/usr/bin/python3
+fi
 
 if [[ ! -x "$python" ]]; then
     echo 'OmaDialbox needs the Python interpreter provided by Omarchy.' >&2
@@ -12,6 +15,5 @@ fi
 
 if [[ $# == 0 || $1 == open ]]; then
     export OMADIALBOX_NPM_ENTRY="$entry"
-
 fi
 exec "$python" -I "$launcher" "$@"
