@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The graphical shell may have a different PATH from an interactive terminal.
 set -euo pipefail
-minimum=0.6.25
+minimum=1.0.1
 
 launch_if_current() {
     local candidate="$1" reported installed oldest
@@ -30,7 +30,7 @@ if command -v npm >/dev/null; then
 fi
 candidate=$(command -v OmaDialbox || true)
 if [[ -n "$candidate" ]]; then launch_if_current "$candidate" || true; fi
-message="Install or update OmaDialbox: npm install -g omadialbox@latest (requires $minimum or newer)"
+message="Install OmaDialbox $minimum or newer from https://github.com/santhoshdodo2721/OmaDialbox/releases"
 printf '%s\n' "$message" >&2
 if command -v omarchy-notification-send >/dev/null; then
     omarchy-notification-send "OmaDialbox" "$message"

@@ -4,7 +4,7 @@ Reference: https://plugins.omarchy.org/publish.html
 
 The public repository root is the plugin. Keep `manifest.json`, `BarWidget.qml`,
 `i18n/en.json`, `packaging/plugin-launch.sh`, `README.md`, and `LICENSE` together.
-Its permanent ID is `santhoshdodo2721.omadialbox`. The plugin version is 1.0.0.
+Its permanent ID is `santhoshdodo2721.omadialbox`. The plugin version is 1.0.1.
 
 The plugin uses Omarchy's `Ui.BarWidget` and `Ui.WidgetButton`, inherits theme,
 transparent-bar and vertical-bar behavior, and launches through the scoped bar
@@ -13,7 +13,7 @@ another shell process. Its application launcher checks the installed app version
 and prefers mise/npm over a stale system command.
 
 The external dependency is the installed OmaDialbox desktop application, version
-0.6.25 or newer. Install it using npm before enabling the widget. Plugin updates
+1.0.1 or newer. Install it using npm before enabling the widget. Plugin updates
 update the widget, not the separate desktop application.
 
 ## Validate before publishing
@@ -58,7 +58,7 @@ Submit through the page's **Submit a new plugin** link. Suggested metadata:
 - Category: Desktop
 - Tags: bar, launcher, hyprland
 - Dependency notes: Requires the separately installed OmaDialbox desktop app
-  0.6.25 or newer; npm package bundles Qt/PySide6.
+  1.0.1 or newer; npm package bundles Qt/PySide6.
 
 Review the marketplace checklist yourself before submitting, including ownership
 and permission for the code and preview image. Submission triggers static
