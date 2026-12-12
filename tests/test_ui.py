@@ -97,10 +97,23 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     setup_calls = []
 
     def finish_setup(dialog):
+        from omarchy_configurator.motion import AppearancePreview
         setup_calls.append(dialog.windowTitle())
         themes, placement = dialog.findChildren(QComboBox)
+        preview = dialog.findChild(AppearancePreview)
+        dialog.show()
+        app.processEvents()
         themes.setCurrentIndex(themes.findData("forest"))
         placement.setCurrentIndex(placement.findData("none"))
+        assert preview.colors.window().color().name() == "#17251f"
+        assert preview.previous.isNull()
+        preview.motion = True
+        themes.setCurrentIndex(themes.findData("paper"))
+        assert not preview.previous.isNull()
+        assert preview.colors.window().color().name() == "#f2ede3"
+        preview.motion = False
+        themes.setCurrentIndex(themes.findData("forest"))
+        dialog.grab().save("/tmp/omadialbox-setup-preview.png")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(QDialog, "exec", finish_setup)

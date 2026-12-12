@@ -22,7 +22,7 @@ from .appearance import AppearancePlan, sddm_preview_asset
 from .core import AmbiguousWallpaper, BindingPlan, CATALOG, ConfigError, IdlePlan, MEDIA, POSITIONS, parse
 from .greeter import LOCK_PRESETS, PALETTES
 from .health import format_report, inspect_health, restart_shell
-from .motion import APPEARANCE_PRESETS, LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
+from .motion import APPEARANCE_PRESETS, AppearancePreview, LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
 from .shortcut_editor import ShortcutEditor
 from .plugin_browser import PluginBrowser
@@ -705,15 +705,26 @@ class Window(QMainWindow):
 
         dialog = QDialog(self)
         dialog.setWindowTitle(self.tr("Set up OmaDialbox"))
+        dialog.setMinimumWidth(560)
         layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(12)
         layout.addWidget(heading(self.tr("Set up OmaDialbox")))
+        body = QHBoxLayout()
+        body.setSpacing(20)
+        layout.addLayout(body)
+        controls = QVBoxLayout()
+        body.addLayout(controls, 1)
+        preview = AppearancePreview(self.motion, dialog)
+        body.addWidget(preview, 2)
         themes = QComboBox()
         themes.setAccessibleName(self.tr("App theme"))
         themes.addItem(self.tr("Choose an app theme…"))
         for key, (title, _, _) in APPEARANCE_PRESETS.items():
             if key != "imported":
                 themes.addItem(self.tr(title), key)
-        layout.addWidget(themes)
+        controls.addWidget(label(self.tr("App theme")))
+        controls.addWidget(themes)
 
         placement = QComboBox()
         placement.setAccessibleName(self.tr("Bar shortcut placement"))
@@ -724,9 +735,12 @@ class Window(QMainWindow):
                                       (self.tr("Right edge"), "right")):
                 placement.addItem(caption, position)
         placement.addItem(self.tr("No shortcut"), "none")
-        layout.addWidget(placement)
+        controls.addSpacing(8)
+        controls.addWidget(label(self.tr("Bar shortcut")))
+        controls.addWidget(placement)
         if not bar_ready:
-            layout.addWidget(label(self.tr("The Omarchy bar is unavailable. You can add a shortcut later when it reconnects.")))
+            controls.addWidget(label(self.tr("The Omarchy bar is unavailable. You can add a shortcut later when it reconnects.")))
+        controls.addStretch(1)
 
         actions = QDialogButtonBox()
         finish = actions.addButton(self.tr("Finish setup"), QDialogButtonBox.ButtonRole.AcceptRole)
@@ -740,8 +754,15 @@ class Window(QMainWindow):
         def update_finish():
             finish.setEnabled(themes.currentIndex() > 0 and placement.currentIndex() > 0)
 
-        themes.currentIndexChanged.connect(update_finish)
+        def update_preview():
+            _, mode, accent = APPEARANCE_PRESETS[themes.currentData() or "desktop"]
+            preview.show_theme(self.accent if accent is None else accent,
+                               self.desktop_appearance if mode == "desktop" else mode)
+            update_finish()
+
+        themes.currentIndexChanged.connect(update_preview)
         placement.currentIndexChanged.connect(update_finish)
+        update_preview()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self.close()
             return

@@ -107,6 +107,77 @@ def application_palette(accent="", mode="dark"):
     return palette
 
 
+class AppearancePreview(QWidget):
+    """A miniature settings window using the selected application's palette."""
+
+    def __init__(self, motion, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(290, 226)
+        self.setAccessibleName(self.tr("App theme preview"))
+        self.colors = application_palette()
+        self.previous = QPixmap()
+        self.motion = motion
+        self.transition = QVariantAnimation(self, duration=180, startValue=1.0, endValue=0.0)
+        self.transition.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.transition.valueChanged.connect(lambda _value: self.update())
+        self.transition.finished.connect(self.clear_previous)
+
+    def clear_previous(self):
+        self.previous = QPixmap()
+        self.update()
+
+    def show_theme(self, accent, mode):
+        previous = self.grab() if self.motion and self.isVisible() else QPixmap()
+        self.transition.stop()
+        self.previous = previous
+        self.colors = application_palette(accent, mode)
+        self.update()
+        if not previous.isNull():
+            self.transition.start()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width() / 2, self.height() / 2)
+        scale = min((self.width() - 8) / 300, (self.height() - 8) / 220)
+        painter.scale(scale, scale)
+        painter.translate(-150, -110)
+        colors = self.colors.color
+
+        def panel(x, y, width, height, role, radius=6, border=False):
+            painter.setPen(QPen(colors(QPalette.ColorRole.PlaceholderText), 1) if border else Qt.PenStyle.NoPen)
+            painter.setBrush(colors(role))
+            painter.drawRoundedRect(QRectF(x, y, width, height), radius, radius)
+
+        def caption(x, y, width, height, text, role, size, bold=False, center=False):
+            font = self.font()
+            font.setPixelSize(size)
+            font.setBold(bold)
+            painter.setFont(font)
+            painter.setPen(colors(role))
+            alignment = Qt.AlignmentFlag.AlignCenter if center else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            painter.drawText(QRectF(x, y, width, height), alignment,
+                             painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width))
+
+        role = QPalette.ColorRole
+        panel(1, 1, 298, 218, role.Window, 11, border=True)
+        panel(12, 44, 99, 159, role.Base)
+        caption(15, 9, 270, 28, "OmaDialbox", role.WindowText, 16, bold=True)
+        panel(18, 53, 87, 28, role.Highlight)
+        caption(24, 53, 75, 28, self.tr("Wallpaper"), role.HighlightedText, 11, bold=True)
+        caption(24, 89, 75, 20, self.tr("Themes"), role.Text, 11)
+        caption(24, 115, 75, 20, self.tr("Plugins"), role.Text, 11)
+        caption(125, 44, 161, 25, self.tr("Wallpaper"), role.WindowText, 17, bold=True)
+        panel(125, 77, 161, 75, role.AlternateBase)
+        caption(135, 84, 141, 55, self.tr("Current wallpaper"), role.WindowText, 11, center=True)
+        panel(125, 164, 161, 30, role.Highlight)
+        caption(131, 164, 149, 30, self.tr("Choose wallpaper"), role.HighlightedText, 11, bold=True, center=True)
+        painter.resetTransform()
+        if not self.previous.isNull():
+            painter.setOpacity(self.transition.currentValue())
+            painter.drawPixmap(0, 0, self.previous)
+
+
 def stylesheet(accent, mode="dark"):
     color, ink = accent_colors(accent)
     # Map surface tokens before inserting accent colors, including white accents.
