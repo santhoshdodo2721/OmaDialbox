@@ -108,11 +108,12 @@ class Window(QMainWindow):
         self.navigation = QListWidget()
         self.navigation.setObjectName("settingsNavigation")
         self.navigation.addItems([entry.label for entry in CATALOG] + [
-            self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"), self.tr("Themes"),
-            self.tr("Plugins"),
+            self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Themes"), self.tr("Plugins"),
+            self.tr("Snapshots"), self.tr("Health"),
         ])
         for index, icon in enumerate(("preferences-desktop-wallpaper", "input-keyboard",
                                       "chronometer", "preferences-desktop-panel", "video-display",
+                                      "preferences-desktop-theme", "system-software-install",
                                       "document-open-recent", "utilities-system-monitor")):
             self.navigation.item(index).setIcon(QIcon.fromTheme(icon))
         navigation.addWidget(self.navigation, 1)
@@ -304,6 +305,24 @@ class Window(QMainWindow):
         desktop.addWidget(self.appearance_apply, alignment=Qt.AlignmentFlag.AlignRight)
         self.desktop = QTextEdit(readOnly=True)
         desktop.addWidget(self.desktop, 1)
+        self.themes_page = self.pages.count()
+        themes_page = self.make_page(self.tr("Themes"))
+        self.theme_browser = ThemeBrowser()
+        themes_page.addWidget(self.theme_browser, 1)
+        self.theme_browser.refresh_requested.connect(self.load_installed_themes)
+        self.theme_browser.community_requested.connect(lambda: self.submit(
+            community_themes, self.show_theme_collection, self.tr("Loading the official theme catalogue…")))
+        self.theme_browser.download_requested.connect(self.review_theme_download)
+        self.theme_browser.palette_requested.connect(self.use_theme_palette)
+        self.theme_browser.picker_requested.connect(self.open_theme_picker)
+        self.pages.currentChanged.connect(lambda index: self.load_installed_themes() if index == self.themes_page else None)
+
+        self.plugins_page = self.pages.count()
+        plugins_page = self.make_page(self.tr("Plugins"))
+        self.plugin_browser = PluginBrowser(self.backend.home, self.submit_plugin_job)
+        plugins_page.addWidget(self.plugin_browser, 1)
+        self.pages.currentChanged.connect(self.check_plugins_on_open)
+
         snapshots = self.make_page(self.tr("Snapshots"))
         self.history = QComboBox()
         snapshots.addWidget(self.history)
@@ -344,23 +363,6 @@ class Window(QMainWindow):
         self.health_restart.clicked.connect(self.review_shell_restart)
         health_actions.addWidget(self.health_restart)
         self.pages.currentChanged.connect(self.check_health_on_open)
-
-        themes_page = self.make_page(self.tr("Themes"))
-        self.theme_browser = ThemeBrowser()
-        themes_page.addWidget(self.theme_browser, 1)
-        self.theme_browser.refresh_requested.connect(self.load_installed_themes)
-        self.theme_browser.community_requested.connect(lambda: self.submit(
-            community_themes, self.show_theme_collection, self.tr("Loading the official theme catalogue…")))
-        self.theme_browser.download_requested.connect(self.review_theme_download)
-        self.theme_browser.palette_requested.connect(self.use_theme_palette)
-        self.theme_browser.picker_requested.connect(self.open_theme_picker)
-        self.pages.currentChanged.connect(lambda index: self.load_installed_themes() if index == 7 else None)
-
-        self.plugins_page = self.pages.count()
-        plugins_page = self.make_page(self.tr("Plugins"))
-        self.plugin_browser = PluginBrowser(self.backend.home, self.submit_plugin_job)
-        plugins_page.addWidget(self.plugin_browser, 1)
-        self.pages.currentChanged.connect(self.check_plugins_on_open)
 
         footer = QHBoxLayout()
         layout.addLayout(footer)

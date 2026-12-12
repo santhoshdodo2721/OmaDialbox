@@ -67,7 +67,7 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
         window.grab().save(f"/tmp/omadialbox-next-{mode}.png")
     from omarchy_configurator.themes import Theme
     window.theme_browser.load([Theme("Ocean", "ocean", path=tmp_path)])
-    window.pages.setCurrentIndex(7)
+    window.pages.setCurrentIndex(window.themes_page)
     window.theme_browser.use_palette.click()
     app.processEvents()
     assert window.appearance_choice.currentData() == "imported"
@@ -75,6 +75,8 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     from omarchy_configurator.plugins import Plugin
     assert window.navigation.item(window.plugins_page - 1).text() == "Themes"
     assert window.navigation.item(window.plugins_page).text() == "Plugins"
+    assert [window.navigation.item(i).text() for i in range(window.navigation.count() - 2, window.navigation.count())] == ["Snapshots", "Health"]
+    assert window.health_page == window.navigation.count() - 1
     window.navigation.setCurrentRow(window.plugins_page)
     browser = window.plugin_browser
     browser.load([
