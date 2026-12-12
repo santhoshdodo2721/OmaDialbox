@@ -66,13 +66,13 @@ jobs:
           echo "github_artifact=$GITHUB_WORKSPACE/dist/$github_artifact" >> "$GITHUB_OUTPUT"
           (cd dist && sha256sum "$public_artifact" > "$public_artifact.sha256")
 
-      - name: Create or update GitHub Release
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v${{ steps.build.outputs.version }}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${{ steps.build.outputs.public_artifact }}" "${{ steps.build.outputs.public_artifact }}.sha256" --clobber
+            echo "GitHub Release $tag already exists. Keeping its published assets."
           else
             gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" "${{ steps.build.outputs.public_artifact }}.sha256" \
               --target main \
