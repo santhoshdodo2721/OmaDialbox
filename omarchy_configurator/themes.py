@@ -1,17 +1,22 @@
 """Read palettes and download new community theme assets without applying them."""
 from dataclasses import dataclass
 from html.parser import HTMLParser
-import os
 from pathlib import Path
 import re
-import subprocess
+import stat
 import tempfile
+import time
 import tomllib
 import urllib.request
+import zipfile
 
 CATALOG_URL = "https://omarchy.org/themes/"
 REPOSITORY = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?\Z")
 COLOR = re.compile(r"#[a-fA-F0-9]{6}\Z")
+MAX_THEME_BYTES = 256 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+MAX_THEME_ENTRIES = 20000
+CHUNK_SIZE = 128 * 1024
 
 
 @dataclass(frozen=True)
@@ -114,6 +119,74 @@ def installed_themes(backend):
     return sorted(found.values(), key=lambda item: item.name.casefold())
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch_archive(url, path):
+    request = urllib.request.Request(url, headers={"User-Agent": "OmaDialbox theme browser"})
+    deadline = time.monotonic() + 180
+    total = 0
+    opener = urllib.request.build_opener(NoRedirect())
+    with opener.open(request, timeout=15) as response, path.open("xb") as output:
+        while True:
+            if time.monotonic() >= deadline:
+                raise ValueError("The theme download timed out.")
+            chunk = response.read1(min(CHUNK_SIZE, MAX_DOWNLOAD_BYTES - total + 1))
+            if not chunk:
+                return total
+            total += len(chunk)
+            if total > MAX_DOWNLOAD_BYTES:
+                raise ValueError("The theme archive exceeds the download limit.")
+            output.write(chunk)
+
+
+def unpack_theme(archive, source, budget):
+    source.mkdir()
+    folders = set()
+    root = None
+    file_count = 0
+    with zipfile.ZipFile(archive) as snapshot:
+        entries = snapshot.infolist()
+        if len(entries) > MAX_THEME_ENTRIES:
+            raise ValueError("The theme contains too many files or directories.")
+        for entry in entries:
+            parts = entry.filename.rstrip("/").split("/")
+            if (entry.orig_filename != entry.filename or len(parts) > 32
+                    or any(part in {"", ".", ".."} or part.casefold() == ".git" or "\\" in part
+                                      for part in parts)):
+                raise ValueError("The theme archive contains an unsafe path.")
+            if root is None:
+                root = parts[0]
+            mode = stat.S_IFMT(entry.external_attr >> 16)
+            expected = stat.S_IFDIR if entry.is_dir() else stat.S_IFREG
+            if parts[0] != root or mode not in (0, expected) or (len(parts) == 1 and not entry.is_dir()):
+                raise ValueError("The theme archive contains an unsupported entry.")
+            relative = parts[1:]
+            parents = relative if entry.is_dir() else relative[:-1]
+            for depth in range(1, len(parents) + 1):
+                folder = tuple(parents[:depth])
+                if folder not in folders:
+                    if len(folders) + file_count >= MAX_THEME_ENTRIES:
+                        raise ValueError("The theme contains too many files or directories.")
+                    source.joinpath(*folder).mkdir()
+                    folders.add(folder)
+            if entry.is_dir():
+                continue
+            file_count += 1
+            if len(folders) + file_count > MAX_THEME_ENTRIES:
+                raise ValueError("The theme contains too many files or directories.")
+            if entry.file_size > budget:
+                raise ValueError("The theme exceeds the combined download and extraction limit.")
+            with snapshot.open(entry) as incoming, source.joinpath(*relative).open("xb") as output:
+                while chunk := incoming.read(min(CHUNK_SIZE, budget + 1)):
+                    budget -= len(chunk)
+                    if budget < 0:
+                        raise ValueError("The theme exceeds the combined download and extraction limit.")
+                    output.write(chunk)
+
+
 def download_theme(backend, url):
     url, slug = repository(url)
     directory = backend.config / "omarchy/themes"
@@ -126,24 +199,20 @@ def download_theme(backend, url):
         raise ValueError(f"{slug} is already installed. Existing theme files will not be overwritten.")
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".omadialbox-download-", dir=directory) as stage:
-        source = Path(stage) / "theme"
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
-        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=never",
-                        "clone", "--depth", "1", "--", url, str(source)],
-                       env=env, check=True, capture_output=True, text=True, timeout=180)
-        total = 0
-        count = 0
-        for path in source.rglob("*"):
-            count += 1
-            if count > 20000 or path.is_symlink():
-                raise ValueError("The downloaded theme contains too many files or symbolic links.")
-            if path.is_file():
-                total += path.stat().st_size
-            if total > 256 * 1024 * 1024:
-                raise ValueError("The downloaded theme exceeds the 256 MB asset limit.")
+        staging = Path(stage)
+        source = staging / "theme"
+        archive = staging / "theme.zip"
+        repo = url.removeprefix("https://github.com/").removesuffix(".git")
+        downloaded = fetch_archive(f"https://codeload.github.com/{repo}/zip/HEAD", archive)
+        try:
+            unpack_theme(archive, source, MAX_THEME_BYTES - downloaded)
+        except zipfile.BadZipFile as exc:
+            raise ValueError("GitHub did not return a valid theme archive.") from exc
         colors = palette(source)
+        # Omarchy uses this directory as the marker for its installed-theme filter.
+        # The archive carries a source snapshot, so there are no Git objects to store.
+        (source / ".git").mkdir()
         # Reserve a new name exclusively, then replace only that empty directory.
-        # Keep .git so Omarchy recognizes this as a community theme and filters code.
         target.mkdir()
         try:
             source.rename(target)

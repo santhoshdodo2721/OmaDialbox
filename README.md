@@ -42,9 +42,10 @@ in and work offline.
 
 Open **Themes** to inspect installed desktop palettes or explicitly load the
 [official community catalogue](https://omarchy.org/themes/). Review a GitHub
-repository before downloading it; downloads add a new theme directory and
-refuse to overwrite an existing one. No repository content is executed or
-applied by downloading. Use the palette within OmaDialbox, or open Omarchy's
+repository before downloading it. OmaDialbox saves a source snapshot in a new
+directory, with a 64 MiB download cap and a 256 MiB combined archive and
+extraction budget. It discards partial downloads and keeps existing themes in
+place. Use the palette within OmaDialbox, or open Omarchy's
 native theme picker for a desktop-wide switch. Native desktop theme switching
 is outside OmaDialbox's setting snapshots. The app does not fetch catalogues or
 theme images automatically. Only public HTTPS GitHub repositories are supported
