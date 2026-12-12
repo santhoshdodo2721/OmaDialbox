@@ -83,11 +83,11 @@ class Window(QMainWindow):
         layout.addLayout(header)
         header.addWidget(heading("OmaDialbox", "title"), 1)
         self.appearance_choice = QComboBox(accessibleName=self.tr("App appearance"))
+        self.appearance_choice.setToolTip(self.tr("Change app theme"))
         for key, (title, _, _) in APPEARANCE_PRESETS.items():
             self.appearance_choice.addItem(self.tr(title), key)
         self.appearance_choice.setCurrentIndex(max(0, self.appearance_choice.findData(self.preferences.value("appearance", "desktop"))))
         self.appearance_choice.currentIndexChanged.connect(lambda: self.set_appearance(self.appearance_choice.currentData()))
-        header.addWidget(self.appearance_choice)
         self.reduce_motion = QCheckBox(self.tr("Reduce motion"))
         self.reduce_motion.setChecked(not self.motion)
         header.addWidget(self.reduce_motion)
@@ -381,6 +381,7 @@ class Window(QMainWindow):
         self.bar_shortcut_button.setEnabled(False)
         self.bar_shortcut_button.clicked.connect(self.choose_bar_shortcut)
         footer.addWidget(refresh)
+        footer.addWidget(self.appearance_choice, alignment=Qt.AlignmentFlag.AlignBottom)
         footer.addWidget(self.bar_shortcut_button, alignment=Qt.AlignmentFlag.AlignBottom)
         version_row = QHBoxLayout()
         version_row.addStretch()
@@ -692,11 +693,91 @@ class Window(QMainWindow):
         bar_ready = (self.backend.supported_version() and info["shell_running"]
                      and (self.backend.defaults / "bin/omarchy-plugin-enable").is_file())
         self.bar_shortcut_button.setEnabled(bar_ready)
-        install_id = os.environ.get("OMADIALBOX_INSTALL_ID")
-        if bar_ready and install_id and self.preferences.value("barShortcutInstall") != install_id:
-            self.preferences.setValue("barShortcutInstall", install_id)
+        if not self.preferences.value("firstLaunchComplete", False, type=bool):
+            QTimer.singleShot(0, self.first_launch_setup)
+
+    def first_launch_setup(self):
+        if self.preferences.value("firstLaunchComplete", False, type=bool):
+            return
+        if self.job is not None:
+            QTimer.singleShot(200, self.first_launch_setup)
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.tr("Set up OmaDialbox"))
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(heading(self.tr("Set up OmaDialbox")))
+        themes = QComboBox()
+        themes.setAccessibleName(self.tr("App theme"))
+        themes.addItem(self.tr("Choose an app theme…"))
+        for key, (title, _, _) in APPEARANCE_PRESETS.items():
+            if key != "imported":
+                themes.addItem(self.tr(title), key)
+        layout.addWidget(themes)
+
+        placement = QComboBox()
+        placement.setAccessibleName(self.tr("Bar shortcut placement"))
+        placement.addItem(self.tr("Choose a bar shortcut…"))
+        bar_ready = self.bar_shortcut_button.isEnabled()
+        if bar_ready:
+            for caption, position in ((self.tr("Left edge"), "left"), (self.tr("Center"), "center"),
+                                      (self.tr("Right edge"), "right")):
+                placement.addItem(caption, position)
+        placement.addItem(self.tr("No shortcut"), "none")
+        layout.addWidget(placement)
+        if not bar_ready:
+            layout.addWidget(label(self.tr("The Omarchy bar is unavailable. You can add a shortcut later when it reconnects.")))
+
+        actions = QDialogButtonBox()
+        finish = actions.addButton(self.tr("Finish setup"), QDialogButtonBox.ButtonRole.AcceptRole)
+        quit_button = actions.addButton(self.tr("Quit"), QDialogButtonBox.ButtonRole.RejectRole)
+        finish.setProperty("role", "primary")
+        finish.setEnabled(False)
+        finish.clicked.connect(dialog.accept)
+        quit_button.clicked.connect(dialog.reject)
+        layout.addWidget(actions)
+
+        def update_finish():
+            finish.setEnabled(themes.currentIndex() > 0 and placement.currentIndex() > 0)
+
+        themes.currentIndexChanged.connect(update_finish)
+        placement.currentIndexChanged.connect(update_finish)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.close()
+            return
+
+        mode, position = themes.currentData(), placement.currentData()
+
+        def complete(error=""):
+            if error:
+                problem = QDialog(self)
+                problem.setWindowTitle(self.tr("Bar shortcut could not be saved"))
+                contents = QVBoxLayout(problem)
+                contents.addWidget(label(error))
+                retry = QPushButton(self.tr("Back to setup"))
+                retry.clicked.connect(problem.accept)
+                contents.addWidget(retry)
+                problem.exec()
+                QTimer.singleShot(0, self.first_launch_setup)
+                return
+            self.appearance_choice.setCurrentIndex(self.appearance_choice.findData(mode))
+            self.preferences.setValue("barShortcut", position)
+            self.preferences.setValue("firstLaunchComplete", True)
             self.preferences.sync()
-            QTimer.singleShot(0, self.choose_bar_shortcut)
+            self.status.clear()
+
+        if not bar_ready:
+            complete()
+            return
+
+        def apply_placement():
+            try:
+                bar_shortcut.configure(self.backend, position)
+            except (ConfigError, OSError, subprocess.TimeoutExpired) as exc:
+                return str(exc)
+            return ""
+
+        self.submit(apply_placement, complete, self.tr("Saving first-launch preferences…"))
 
     def choose_bar_shortcut(self):
         if self.job is not None:

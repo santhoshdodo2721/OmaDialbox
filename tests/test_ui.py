@@ -51,6 +51,8 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
             return self.values.get(key, fallback)
         def setValue(self, key, value):
             self.values[key] = value
+        def sync(self):
+            pass
     monkeypatch.setattr(gui, "QSettings", lambda *args: Preferences())
     monkeypatch.setattr(gui.Window, "submit", lambda *args: None)
     window = gui.Window(SimpleNamespace(current=tmp_path, home=tmp_path), object())
@@ -91,6 +93,22 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     browser.search.setText("missing")
     assert browser.list.count() == 0
     assert not browser.buttons["remove"].isEnabled()
+    from PySide6.QtWidgets import QComboBox, QDialog
+    setup_calls = []
+
+    def finish_setup(dialog):
+        setup_calls.append(dialog.windowTitle())
+        themes, placement = dialog.findChildren(QComboBox)
+        themes.setCurrentIndex(themes.findData("forest"))
+        placement.setCurrentIndex(placement.findData("none"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", finish_setup)
+    window.first_launch_setup()
+    window.first_launch_setup()
+    assert setup_calls == ["Set up OmaDialbox"]
+    assert window.appearance_choice.currentData() == "forest"
+    assert window.preferences.value("barShortcut", "") == "none"
     window.close()
     for _, _, panel, ink, _ in PALETTES.values():
         assert contrast_ratio(panel, ink) >= 4.5

@@ -39,12 +39,6 @@ if entry := os.environ.get("OMADIALBOX_NPM_ENTRY"):
             print(f"The bundled GUI runtime is missing: {error}", file=sys.stderr)
             print("Reinstall the full OmaDialbox npm package.", file=sys.stderr)
             raise SystemExit(1) from error
-    try:
-        package = runtime.parents[2] / "package.json"
-        installed = package.stat()
-        os.environ["OMADIALBOX_INSTALL_ID"] = f"{installed.st_dev}:{installed.st_ino}:{installed.st_ctime_ns}"
-    except OSError:
-        os.environ.pop("OMADIALBOX_INSTALL_ID", None)
     install_desktop_entry(entry)
 
 raise SystemExit(main())
