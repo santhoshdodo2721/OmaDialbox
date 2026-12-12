@@ -25,6 +25,7 @@ from .health import format_report, inspect_health, restart_shell
 from .motion import APPEARANCE_PRESETS, LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
 from .shortcut_editor import ShortcutEditor
+from .plugin_browser import PluginBrowser
 from .theme_browser import ThemeBrowser
 from .themes import community_themes, download_theme, installed_themes, repository
 
@@ -108,6 +109,7 @@ class Window(QMainWindow):
         self.navigation.setObjectName("settingsNavigation")
         self.navigation.addItems([entry.label for entry in CATALOG] + [
             self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Snapshots"), self.tr("Health"), self.tr("Themes"),
+            self.tr("Plugins"),
         ])
         for index, icon in enumerate(("preferences-desktop-wallpaper", "input-keyboard",
                                       "chronometer", "preferences-desktop-panel", "video-display",
@@ -354,6 +356,12 @@ class Window(QMainWindow):
         self.theme_browser.picker_requested.connect(self.open_theme_picker)
         self.pages.currentChanged.connect(lambda index: self.load_installed_themes() if index == 7 else None)
 
+        self.plugins_page = self.pages.count()
+        plugins_page = self.make_page(self.tr("Plugins"))
+        self.plugin_browser = PluginBrowser(self.backend.home, self.submit_plugin_job)
+        plugins_page.addWidget(self.plugin_browser, 1)
+        self.pages.currentChanged.connect(self.check_plugins_on_open)
+
         footer = QHBoxLayout()
         layout.addLayout(footer)
         self.status = label()
@@ -525,6 +533,8 @@ class Window(QMainWindow):
                 terms += ("position", "autohide", "visibility")
             elif item.text() == self.tr("Health"):
                 terms += ("diagnostics", "errors", "troubleshoot", "restart", "inhibitor")
+            elif item.text() == self.tr("Plugins"):
+                terms += ("widgets", "extensions", "uninstall", "rescan", "marketplace")
             elif item.text() == self.tr("Desktop"):
                 terms += ("sddm", "greetd", "lock screen", "login", "appearance", "greeter")
             matches = any(query in term.casefold() for term in terms)
@@ -549,10 +559,28 @@ class Window(QMainWindow):
         return self.backend.inspect(), self.engine.snapshots()
 
     def refresh(self):
+        if self.pages.currentIndex() == self.plugins_page:
+            self.plugin_browser.refresh()
+            return
         if self.pages.currentIndex() == self.health_page:
             self.check_health()
             return
         self.submit(self.load, self.render, self.tr("Reading desktop configuration…"))
+
+    def check_plugins_on_open(self, index):
+        if index != self.plugins_page:
+            return
+        if self.job is None:
+            self.plugin_browser.refresh()
+        else:
+            QTimer.singleShot(200, lambda: self.check_plugins_on_open(self.pages.currentIndex()))
+
+    def submit_plugin_job(self, work, receive, message):
+        def complete(*result):
+            receive(*result)
+            self.status.clear()
+
+        self.submit(work, complete, message)
 
     def check_health_on_open(self, index):
         if index == self.health_page:

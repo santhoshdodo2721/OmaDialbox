@@ -70,6 +70,17 @@ def test_window_exposes_theme_and_version_and_scrolls(app, tmp_path, monkeypatch
     app.processEvents()
     assert window.appearance_choice.currentData() == "imported"
     window.grab().save("/tmp/omadialbox-next-themes.png")
+    from omarchy_configurator.plugins import Plugin
+    assert window.navigation.item(window.plugins_page - 1).text() == "Themes"
+    assert window.navigation.item(window.plugins_page).text() == "Plugins"
+    window.navigation.setCurrentRow(window.plugins_page)
+    browser = window.plugin_browser
+    browser.load([Plugin("local.clock", "Clock", ("bar-widget",), False, True, "Installed", tmp_path)], True, "")
+    assert browser.buttons["enable"].isEnabled()
+    assert browser.buttons["remove"].isEnabled()
+    browser.search.setText("missing")
+    assert browser.list.count() == 0
+    assert not browser.buttons["remove"].isEnabled()
     window.close()
     for _, _, panel, ink, _ in PALETTES.values():
         assert contrast_ratio(panel, ink) >= 4.5
