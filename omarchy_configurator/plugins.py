@@ -95,6 +95,8 @@ class PluginManager:
                 raise ConfigError("This action requires a user-installed plugin.")
             if action == "update" and not plugin.git:
                 raise ConfigError("This plugin is not a managed Git checkout.")
+            if action == "update" and self.run("git", "-C", str(plugin.path), "status", "--porcelain"):
+                raise ConfigError("This plugin has local changes. Commit or back them up before updating.")
             if action == "disable" and (not plugin.can_disable or plugin.enabled is not True):
                 raise ConfigError("This plugin cannot be disabled here.")
             if action == "enable" and plugin.enabled is not False:

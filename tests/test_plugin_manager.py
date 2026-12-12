@@ -26,6 +26,16 @@ def test_inventory_merges_disk_with_live_shell(tmp_path, monkeypatch):
     with pytest.raises(ConfigError, match="user-installed"):
         manager.change("remove", builtin)
 
+    def dirty_checkout(*args):
+        if args[:1] == ("git",):
+            return " M BarWidget.qml"
+        assert args == ("omarchy", "plugin", "list", "--json")
+        return json.dumps(rows)
+
+    monkeypatch.setattr(manager, "run", dirty_checkout)
+    with pytest.raises(ConfigError, match="local changes"):
+        manager.change("update", weather)
+
 
 def test_installed_plugin_survives_list_failure(tmp_path, monkeypatch):
     manager = PluginManager(tmp_path)
