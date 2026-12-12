@@ -55,7 +55,6 @@ Build the Arch package from source with `makepkg`. For Python development, insta
 
 For npm's available terminal progress and request status, install with `npm install --progress=true --loglevel=http omadialbox`. npm controls this display and does not provide a reliable live transfer-speed meter for package downloads.
 
-For percentage, download speed, and estimated time remaining, use the release installer from a checked-out source tree: `bash packaging/install.sh 0.6.25`. It downloads the bundled archive from GitHub Releases, checks its SHA-256 digest, and installs it globally through npm. The release and checksum must be published first. Download statistics are provided by curl; installation progress is provided by npm. Other package managers control their own progress displays.
 
 1. Open `OmaDialbox` from your Omarchy session. Use **Find a setting** to navigate.
 2. In **Wallpaper**, choose a local image or video. In **Idle timers**, select the lock or screensaver timer and enter seconds. Use **Bar & dock** to review placement and dock visibility.
