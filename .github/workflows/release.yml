@@ -75,7 +75,7 @@ jobs:
             echo "GitHub Release $tag already exists. Keeping its published assets."
           else
             gh release create "$tag" "${{ steps.build.outputs.public_artifact }}" "${{ steps.build.outputs.public_artifact }}.sha256" \
-              --target main \
+              --target "$GITHUB_SHA" \
               --title "OmaDialbox ${{ steps.build.outputs.version }}" \
               --generate-notes
           fi

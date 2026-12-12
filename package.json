@@ -1,6 +1,6 @@
 {
   "name": "omadialbox",
-  "version": "0.6.26",
+  "version": "1.0.0",
   "license": "MIT",
   "description": "Review, apply and recover Omarchy desktop changes",
   "os": [
@@ -25,7 +25,7 @@
   "scripts": {
     "bundle-runtime": "python packaging/npm/bundle-runtime.py",
     "prepack": "npm run bundle-runtime",
-    "publish:npm": "npm publish ./dist/omadialbox-0.6.26.tgz --registry=https://registry.npmjs.org/ --access=public --fetch-retries=0 --fetch-timeout=300000 --loglevel=http"
+    "publish:npm": "npm publish ./dist/omadialbox-1.0.0.tgz --registry=https://registry.npmjs.org/ --access=public --fetch-retries=0 --fetch-timeout=300000 --loglevel=http"
   },
   "repository": {
     "type": "git",

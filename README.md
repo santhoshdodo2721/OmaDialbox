@@ -1,19 +1,18 @@
 # OmaDialbox
 
-![OmaDialbox showing the Wallpaper page with sample artwork](docs/screenshot.png)
+![Animated walkthrough showing first-launch theme and bar placement, the default and installed plugin views, and a switch to the Paper theme](https://raw.githubusercontent.com/santhoshdodo2721/OmaDialbox/refs/tags/v1.0.0/docs/walkthrough.gif)
 
 Type `OmaDialbox` to open the desktop app after installing it. You can also open **OmaDialbox** from the application launcher.
 
 OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, and bar and dock layout changes. Use the visual controls or enter a request such as `Set my wallpaper to "mountains.jpg"`, `Lock after five minutes`, or `Move the dock to the left`. The layout preview animates before you commit. Use **Reduce motion** to turn off transitions.
 
-## Install and launch
+## What’s in 1.0.0
 
-Version 0.6.26 adds Desktop/Light/Dark app appearance, consistent file and color
-dialogs, scrolling settings pages, and an always-visible version label in the
-bottom-right corner. Lock and SDDM selectors include Arctic, Slate, Plum, and
-High contrast presets. The lock preview reports text contrast; transparent
-backgrounds also depend on the wallpaper beneath them. Ctrl+C requests a clean
-close after any active operation finishes.
+1. **Set up the app.** Choose a theme in the animated preview and a position for the optional bar shortcut. The controls beside the version label let you change those choices later.
+2. **Manage plugins.** Open **Plugins**, then switch between **Default plugins** and **Installed plugins**. Select an installed plugin to validate, update, enable, disable, or uninstall it.
+3. **Recover changes.** Use **Snapshots** to restore supported settings and **Health** to diagnose desktop services. Both are at the bottom of the sidebar.
+
+The animation shows the actual app with a sample plugin inventory. **Reduce motion** switches themes and pages without animation. Lock and SDDM selectors include Arctic, Slate, Plum, and High contrast presets. The lock preview reports text contrast.
 
 The appearance selector includes Midnight, Forest, Plum, Amber, Paper, Arctic,
 and High contrast, plus Desktop/Light/Dark and an imported desktop palette.
@@ -29,6 +28,8 @@ native theme picker for a desktop-wide switch. Native desktop theme switching
 is outside OmaDialbox's setting snapshots. The app does not fetch catalogues or
 theme images automatically. Only public HTTPS GitHub repositories are supported
 by the in-app downloader; other catalogue repositories can be opened externally.
+
+## Install and launch
 
 ### npm
 
@@ -51,12 +52,12 @@ OmaDialbox
 # or: omadialbox
 ```
 
-The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The 0.6.26 archive is approximately 39.4 MB; unused Qt development tools and QML/PDF plugins are excluded while Widgets, supported image formats, and desktop platform plugins remain bundled.
+The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The 1.0.0 archive is approximately 39.4 MB; unused Qt development tools and QML/PDF plugins are excluded while Widgets, supported image formats, and desktop platform plugins remain bundled.
 
 To install without registry access, copy the bundled npm tarball and run:
 
 ```sh
-npm install --offline ./dist/omadialbox-0.6.26.tgz
+npm install --offline ./dist/omadialbox-1.0.0.tgz
 npm exec -- OmaDialbox
 ```
 
@@ -71,7 +72,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-0.6.26-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-1.0.0-1-any.pkg.tar.zst
 OmaDialbox
 ```
 

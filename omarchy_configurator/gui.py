@@ -686,7 +686,7 @@ class Window(QMainWindow):
         if message:
             self.status.setText(message)
         elif not self.backend.supported_version():
-            self.status.setText(self.tr("Editing is available on Omarchy 4.5 and 4.6 on x86-64."))
+            self.status.setText(self.tr("Editing requires Omarchy 4.x on x86-64 and the relevant desktop service."))
         elif not info["shell_running"]:
             self.status.setText(self.tr("Shell offline. Saved changes take effect at its next start."))
         else:
