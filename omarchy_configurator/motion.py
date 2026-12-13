@@ -1,10 +1,14 @@
 """Motion and visual styling for the desktop window."""
 
 from pathlib import Path
+import shutil
+import tempfile
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QVariantAnimation, Qt
+from PySide6.QtCore import QEasingCurve, QPoint, QProcess, QPropertyAnimation, QRectF, QTimer, QVariantAnimation, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QFontMetricsF, QImageReader, QPainter, QPen, QPixmap, QPalette
 from PySide6.QtWidgets import QLabel, QStackedWidget, QWidget
+
+from .core import VIDEOS
 
 
 def relative_luminance(value):
@@ -228,6 +232,7 @@ def stylesheet(accent, mode="dark"):
     QWidget#settingsSidebar {{
         background: #1c1b18; border: 1px solid #464238; border-radius: 10px;
     }}
+    QWidget#defaultAppCard {{ background: #2d2b25; border: 1px solid #464238; border-radius: 10px; }}
     QWidget#commandBar {{ border-top: 1px solid #464238; }}
     QListWidget#settingsNavigation {{ background: transparent; border: 0; padding: 0; }}
     QListWidget#settingsNavigation::item {{ border: 1px solid transparent; border-radius: 0; padding: 9px; }}
@@ -304,6 +309,9 @@ class WallpaperView(QWidget):
         self.canvas_color = QColor("#101718")
         self.filename = "Wallpaper unavailable"
         self.media_signature = None
+        self.thumbnail_process = None
+        self.thumbnail_dir = None
+        self.thumbnail_path = None
         self.current = QPixmap()
         self.previous = QPixmap()
         self.opacity = 1.0
@@ -323,25 +331,71 @@ class WallpaperView(QWidget):
         signature = (path, stat.st_mtime_ns, stat.st_size) if stat else (path, None)
         if signature == self.media_signature:
             return
+        if self.thumbnail_process is not None:
+            self.thumbnail_process.kill()
+            self.thumbnail_process = None
+        if self.thumbnail_dir is not None:
+            self.thumbnail_dir.cleanup()
+            self.thumbnail_dir = None
+            self.thumbnail_path = None
         self.media_signature = signature
         self.animation.stop()
         self.previous = self.current
         self.current = QPixmap()
-        if path:
+        if path and Path(path).suffix.lower() in VIDEOS:
+            self.filename = "Loading video preview…"
+            if shutil.which("ffmpegthumbnailer"):
+                directory = tempfile.TemporaryDirectory(prefix="omadialbox-preview-")
+                thumbnail = str(Path(directory.name) / "preview.jpg")
+                self.thumbnail_dir = directory
+                self.thumbnail_path = thumbnail
+                process = QProcess(self)
+                self.thumbnail_process = process
+                process.finished.connect(lambda *_: self.finish_thumbnail(process, signature, directory, thumbnail))
+                process.errorOccurred.connect(lambda *_: self.finish_thumbnail(process, signature, directory, thumbnail))
+                timeout = QTimer(process)
+                timeout.setSingleShot(True)
+                timeout.timeout.connect(process.kill)
+                process.start("ffmpegthumbnailer", ["-i", str(path), "-o", thumbnail, "-s", "1536", "-q", "8"])
+                timeout.start(10000)
+            else:
+                self.filename = "Video preview unavailable"
+        elif path:
             reader = QImageReader(str(path))
             reader.setAutoTransform(True)
             size = reader.size()
-            if size.isValid():
+            if size.isValid() and (size.width() > 1600 or size.height() > 1050):
                 size.scale(1600, 1050, Qt.AspectRatioMode.KeepAspectRatio)
                 reader.setScaledSize(size)
             image = reader.read()
             if not image.isNull():
                 self.current = QPixmap.fromImage(image)
-        self.filename = "Preview unavailable" if path else "Wallpaper unavailable"
+            self.filename = "Preview unavailable"
+        else:
+            self.filename = "Wallpaper unavailable"
         if self.motion:
             self.animation.start()
         else:
             self.update_opacity(1.0)
+
+    def finish_thumbnail(self, process, signature, directory, thumbnail):
+        if process is not self.thumbnail_process or signature != self.media_signature:
+            directory.cleanup()
+            process.deleteLater()
+            return
+        self.thumbnail_process = None
+        self.thumbnail_dir = None
+        self.thumbnail_path = None
+        reader = QImageReader(thumbnail)
+        image = reader.read()
+        directory.cleanup()
+        process.deleteLater()
+        if not image.isNull():
+            self.current = QPixmap.fromImage(image)
+            self.filename = ""
+        else:
+            self.filename = "Video preview unavailable"
+        self.update()
 
     def paintEvent(self, event):
         del event

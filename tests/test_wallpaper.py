@@ -1,5 +1,9 @@
 import json
 import os
+import base64
+import shutil
+import struct
+import subprocess
 
 import pytest
 
@@ -56,8 +60,8 @@ def desktop(tmp_path, monkeypatch):
                 return '[{"key":"Return","modmask":64}]'
             case ("hyprctl", "version"):
                 return "Hyprland 0.57"
-            case ("ffprobe", *_):
-                return "png"
+            case ("ffmpeg", *_):
+                return ""
             case ("hyprctl", "-j", "monitors") | ("systemctl", "is-active", _):
                 return ""
         raise AssertionError(args)
@@ -98,6 +102,73 @@ def test_visual_and_english_share_plan(desktop):
     assert visual_plan.before == backend.read()
     assert backend.link.resolve() == first
     assert not engine.state.exists()
+
+
+def test_gif_and_bmp_wallpapers_match_omarchy_picker(desktop, monkeypatch, tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is required for media validation")
+    backend, engine, _, _, _ = desktop
+    gif = tmp_path / "sample.gif"
+    gif.write_bytes(base64.b64decode("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="))
+    bmp = tmp_path / "sample.bmp"
+    bmp.write_bytes(b"BM" + struct.pack("<IHHI", 58, 0, 0, 54)
+                    + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0)
+                    + b"\xff\x00\x00\x00")
+    fake_command = core.command
+
+    def with_real_probe(*args):
+        if args[0] == "ffmpeg":
+            result = subprocess.run(args, capture_output=True, text=True, check=False)
+            if result.returncode:
+                raise ConfigError(result.stderr.strip())
+            return result.stdout.strip()
+        return fake_command(*args)
+
+    monkeypatch.setattr(core, "command", with_real_probe)
+    for media in (gif, bmp):
+        assert engine.preview(media).source == media
+    assert backend.link.is_symlink()
+
+
+def test_jpeg_image2_demuxer_is_accepted(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is required for media validation")
+    jpg = tmp_path / "wallpaper.jpg"
+    jpg.write_bytes(base64.b64decode(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAMAAwDAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AnRDGqYAAD//Z"
+    ))
+    result = subprocess.run([
+        "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+        "-format_whitelist", core.MEDIA_DEMUXERS, "-f", "image2", "-i", str(jpg),
+        "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-",
+    ], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_corrupt_jpeg_is_rejected(desktop, tmp_path, monkeypatch):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is required for media validation")
+    _, engine, _, _, _ = desktop
+    corrupt = tmp_path / "damaged.jpg"
+    corrupt.write_text("not an image")
+    original = core.command
+
+    def with_real_decoder(*args):
+        if args[0] == "ffmpeg":
+            result = subprocess.run(args, capture_output=True, text=True, check=False)
+            if result.returncode:
+                raise ConfigError(result.stderr.strip())
+            return result.stdout.strip()
+        return original(*args)
+
+    monkeypatch.setattr(core, "command", with_real_decoder)
+    with pytest.raises(ConfigError, match="Could not decode wallpaper media"):
+        engine.preview(corrupt)
+
+
+def test_empty_wallpaper_request_reports_error():
+    with pytest.raises(ConfigError, match="Enter a wallpaper filename"):
+        parse("Set my wallpaper to   ", ())
 
 
 def test_restore_from_tty_after_originals_move(desktop, capsys):

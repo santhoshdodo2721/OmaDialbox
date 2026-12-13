@@ -1,12 +1,16 @@
 # OmaDialbox
 
+[![Weekly npm downloads](https://img.shields.io/npm/dw/omadialbox?label=npm%20downloads%2Fweek)](https://www.npmjs.com/package/omadialbox?activeTab=versions)
+
 ![Animated walkthrough showing first-launch theme and bar placement, the default and installed plugin views, and a switch to the Paper theme](docs/walkthrough.gif)
 
 Type `OmaDialbox` to open the desktop app after installing it. You can also open **OmaDialbox** from the application launcher.
 
 OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, and bar and dock layout changes. Use the visual controls or enter a request such as `Set my wallpaper to "mountains.jpg"`, `Lock after five minutes`, or `Move the dock to the left`. The layout preview animates before you commit. Use **Reduce motion** to turn off transitions.
 
-## What’s in 1.0.1
+## What’s in 1.0.2
+
+This update adds Default Apps and installed app shortcuts, and improves wallpaper validation and video previews.
 
 This patch caps community theme downloads at 64 MiB and limits the archive and
 extracted files to 256 MiB combined. It cleans up partial downloads on failure.
@@ -58,7 +62,7 @@ by the in-app downloader; other catalogue repositories can be opened externally.
 
 ### npm
 
-Install the bundled 1.0.1 archive with npm. [GitHub Release and SHA-256 checksum](https://github.com/santhoshdodo2721/OmaDialbox/releases/tag/v1.0.1)
+Install the bundled 1.0.2 archive with npm. [GitHub Release and SHA-256 checksum](https://github.com/santhoshdodo2721/OmaDialbox/releases/tag/v1.0.2)
 
 Install locally and launch from the same directory:
 
@@ -67,30 +71,30 @@ repository. Installing the published app inside its own source directory can add
 a self-dependency; the package build rejects that configuration.
 
 ```sh
-npm install https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.1/omadialbox-1.0.1.tgz
+npm install https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.2/omadialbox-1.0.2.tgz
 npm exec -- OmaDialbox
 ```
 
 For a system-wide command, install globally and launch with either supported spelling:
 
 ```sh
-npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.1/omadialbox-1.0.1.tgz
+npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.2/omadialbox-1.0.2.tgz
 OmaDialbox
 # or: omadialbox
 ```
 
-The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The 1.0.1 archive is approximately 40 MB; unused Qt development tools and QML/PDF plugins are excluded while Widgets, supported image formats, and desktop platform plugins remain bundled.
+The npm package bundles Qt and PySide6. Installing the archive installs the GUI runtime with the app, with no separate GUI dependency download or install script required. Launches work offline after installation. Omarchy provides Python and FFmpeg. The 1.0.2 archive is approximately 40 MB; unused Qt development tools and QML/PDF plugins are excluded while Widgets, supported image formats, and desktop platform plugins remain bundled.
 
 To install without registry access, copy the bundled npm tarball and run:
 
 ```sh
-npm install --offline ./dist/omadialbox-1.0.1.tgz
+npm install --offline ./dist/omadialbox-1.0.2.tgz
 npm exec -- OmaDialbox
 ```
 
 Open **Desktop → Screensaver** to preview your current art, enter your name or message, choose its design, and review the desktop animation toggle. Omarchy uses random effects for the screensaver itself. The desktop toggle controls animations, blur and shadows.
 
-To upgrade, run `npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.1/omadialbox-1.0.1.tgz`. Run `OmaDialbox --version` to check the installed version.
+To upgrade, run `npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.2/omadialbox-1.0.2.tgz`. Run `OmaDialbox --version` to check the installed version.
 
 If an older Arch package takes precedence, launch the npm build with `"$(npm prefix -g)/bin/OmaDialbox"`. Add `--version` to check which build is running.
 
@@ -99,7 +103,7 @@ If an older Arch package takes precedence, launch the npm build with `"$(npm pre
 On Arch, install the built package and launch the app.
 
 ```sh
-sudo pacman -U dist/omarchy-configurator-1.0.1-1-any.pkg.tar.zst
+sudo pacman -U dist/omarchy-configurator-1.0.2-1-any.pkg.tar.zst
 OmaDialbox
 ```
 
@@ -107,7 +111,7 @@ Build the Arch package from source with `makepkg`. For Python development, insta
 
 ## Quick start
 
-For npm's available terminal progress and request status, install with `npm install --progress=true --loglevel=http https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.1/omadialbox-1.0.1.tgz`. npm controls this display and does not provide a reliable live transfer-speed meter for package downloads.
+For npm's available terminal progress and request status, install with `npm install --progress=true --loglevel=http https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.2/omadialbox-1.0.2.tgz`. npm controls this display and does not provide a reliable live transfer-speed meter for package downloads.
 
 
 1. Open `OmaDialbox` from your Omarchy session. Use **Find a setting** to navigate.
@@ -135,7 +139,7 @@ Open **Plugins** below **Themes** and choose **Default plugins** for Omarchy’s
 The repository includes the `santhoshdodo2721.omadialbox` bar widget. It opens the installed desktop app and follows the bar's theme and horizontal or vertical layout. Install the app first, then add the plugin:
 
 ```sh
-npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.1/omadialbox-1.0.1.tgz
+npm install -g https://github.com/santhoshdodo2721/OmaDialbox/releases/download/v1.0.2/omadialbox-1.0.2.tgz
 omarchy plugin add https://github.com/santhoshdodo2721/OmaDialbox.git --enable
 ```
 
@@ -172,7 +176,7 @@ omarchy plugin remove local.omadialbox
 
 Run the old-shortcut command only if that plugin is installed. Removing a plugin leaves the desktop app and its snapshots available. To uninstall the global npm app as well, run `npm uninstall -g omadialbox`.
 
-The plugin requires Omarchy's shell plugin API and OmaDialbox 1.0.1 or newer. Its launcher resolves mise/npm installations before PATH and checks the app version, so an old `/usr/bin/OmaDialbox` cannot silently open instead. It does not install npm or Qt, run install hooks, or change settings automatically. If no current build is found, the widget sends an update hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
+The plugin requires Omarchy’s shell plugin API and OmaDialbox 1.0.1 or newer. Its launcher resolves mise/npm installations before PATH and checks the app version, so an old `/usr/bin/OmaDialbox` cannot silently open instead. It does not install npm or Qt, run install hooks, or change settings automatically. If no current build is found, the widget sends an update hint. Avoid enabling both this plugin and the app's existing `local.omadialbox` shortcut at the same time. Marketplace listing is a separate submission at [Omarchy Plugins](https://plugins.omarchy.org/publish.html); adding the repository does not automatically list it there.
 
 ### App-managed shortcut
 
@@ -208,7 +212,21 @@ See [Omarchy source notes](OMARCHY-SOURCES.md) for configuration ownership, runt
 
 ## Shortcuts
 
-In **Shortcuts**, select an existing shortcut and click **Edit** below the list. The editor fills in its keys, name, and command for command bindings, OmaDialbox shortcuts, and recognized stock actions. You can update any field, including replacing an action while keeping its keys. If Hyprland exposes only a custom Lua action, choose a replacement action or provide a command. To add a shortcut, choose **Record keys**, press a combination with Super, Ctrl, or Alt, then select a preset action or enter a custom command. **Apply changes** opens conflict review. **Remove override** removes an OmaDialbox-managed shortcut and lets the prior binding load again. Editing requires the active Hyprland session so OmaDialbox can check conflicts and verify the reload. It writes a marked section in the user’s `bindings.lua`.
+1. Open **Shortcuts → New shortcut** and type a combination such as `Super + K`.
+2. Pick a preset, use **Choose Installed App…** to select an app from your desktop launcher, or enter a **Custom command**. In an empty key field, the Zen and Brave presets suggest `Super + Z` and `Super + B`.
+3. Click **Apply Shortcut** to review conflicts and confirm the change.
+
+Use **Edit** to change an existing shortcut or **Remove override** to remove a shortcut managed by OmaDialbox. Shortcut changes require a live Hyprland session to check conflicts and verify the reload.
+
+## Default Apps
+
+Open **Default Apps** below **Shortcuts**. Select a category to see which app currently handles it. When several file formats share one default, the card lists the app once. When defaults differ, it shows the app for each format.
+
+Click **Change Default App…** to see installed apps registered for that category. For example, **Web browser** lists apps that open web links, and **Video** lists apps registered for MP4, WebM, or MKV. The page reads back the desktop setting after saving. **Reduce motion** turns off the card transition.
+
+## Wallpaper
+
+Choose a local JPEG, PNG, WebP, GIF, BMP, MP4, M4V, MOV, WebM, MKV, or AVI file. OmaDialbox uses FFmpeg to decode a frame before offering the change, so a damaged file can be rejected before it is applied. Video previews use a still thumbnail when `ffmpegthumbnailer` is available. Use the review screen to apply the change and optionally save a restore point.
 
 ## Desktop configuration
 
@@ -251,7 +269,7 @@ The **Publish OmaDialbox packages** workflow reads the version from `package.jso
 Each package version can be published once. Reruns skip versions already present in each registry. Network and authentication failures remain errors; npmjs publication can run even if GitHub Packages fails. The workflow reports when NPM_TOKEN is missing. No manually created Git tag is required. To install from GitHub Packages, [configure npm authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry), then run:
 
 ```sh
-npm install @santhoshdodo2721/omadialbox@1.0.1 --registry https://npm.pkg.github.com
+npm install @santhoshdodo2721/omadialbox@1.0.2 --registry https://npm.pkg.github.com
 npm exec -- OmaDialbox
 ```
 

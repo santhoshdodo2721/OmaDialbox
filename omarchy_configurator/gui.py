@@ -24,7 +24,7 @@ from .greeter import LOCK_PRESETS, PALETTES
 from .health import format_report, inspect_health, restart_shell
 from .motion import APPEARANCE_PRESETS, AppearancePreview, LayoutView, ScreensaverPreview, ScreenPreview, SlidingPages, WallpaperView, stylesheet, application_palette
 from .shell_config import MAX_IDLE_SECONDS, parse_timer
-from .shortcut_editor import ShortcutEditor
+from .shortcut_editor import ShortcutEditor, installed_applications
 from .plugin_browser import PluginBrowser
 from .theme_browser import ThemeBrowser
 from .themes import community_themes, download_theme, installed_themes, repository
@@ -107,12 +107,13 @@ class Window(QMainWindow):
         navigation.addWidget(search)
         self.navigation = QListWidget()
         self.navigation.setObjectName("settingsNavigation")
-        self.navigation.addItems([entry.label for entry in CATALOG] + [
+        self.navigation.addItems([CATALOG[0].label, CATALOG[1].label, self.tr("Default Apps"),
+                                  CATALOG[2].label] + [
             self.tr("Bar & dock"), self.tr("Desktop"), self.tr("Themes"), self.tr("Plugins"),
             self.tr("Snapshots"), self.tr("Health"),
         ])
         for index, icon in enumerate(("preferences-desktop-wallpaper", "input-keyboard",
-                                      "chronometer", "preferences-desktop-panel", "video-display",
+                                      "preferences-desktop-default-applications", "chronometer", "preferences-desktop-panel", "video-display",
                                       "preferences-desktop-theme", "system-software-install",
                                       "document-open-recent", "utilities-system-monitor")):
             self.navigation.item(index).setIcon(QIcon.fromTheme(icon))
@@ -155,6 +156,46 @@ class Window(QMainWindow):
         self.shortcuts.remove_requested.connect(self.remove_shortcut)
         self.shortcuts.edit_requested.connect(self.edit_shortcut)
         shortcuts.addWidget(self.shortcuts, 1)
+        default_apps_index = self.pages.count()
+        defaults_page = self.make_page(self.tr("Default Apps"))
+        defaults_page.addWidget(label(self.tr("Choose which installed app opens links, folders, or files.")))
+        self.default_app_role = QComboBox(accessibleName=self.tr("Default app category"))
+        for title, value in (
+            ("Web browser", "browser"), ("Email links", "x-scheme-handler/mailto"),
+            ("Folders", "inode/directory"), ("PDF documents", "application/pdf"),
+            ("Text files", "text/plain"), ("Images", "image/jpeg image/png image/webp image/gif"),
+            ("Audio", "audio/mpeg audio/flac audio/ogg"), ("Video", "video/mp4 video/webm video/x-matroska"),
+        ):
+            self.default_app_role.addItem(self.tr(title), value)
+        category_label = heading(self.tr("Category"), "quiet")
+        category_label.setBuddy(self.default_app_role)
+        defaults_page.addWidget(category_label)
+        defaults_page.addWidget(self.default_app_role)
+        default_card = QWidget(objectName="defaultAppCard")
+        card_layout = QVBoxLayout(default_card)
+        card_layout.setContentsMargins(20, 18, 20, 18)
+        card_layout.setSpacing(8)
+        card_layout.addWidget(heading(self.tr("Current default"), "quiet"))
+        self.current_default_app = heading("", "heading")
+        card_layout.addWidget(self.current_default_app)
+        self.default_app_formats = heading("", "quiet")
+        card_layout.addWidget(self.default_app_formats)
+        self.default_app_opacity = QGraphicsOpacityEffect(self.current_default_app)
+        self.default_app_opacity.setOpacity(1)
+        self.current_default_app.setGraphicsEffect(self.default_app_opacity)
+        self.default_app_animation = QPropertyAnimation(self.default_app_opacity, b"opacity", self)
+        self.default_app_animation.setDuration(180)
+        self.default_app_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        defaults_page.addWidget(default_card)
+        self.default_app_role.currentIndexChanged.connect(self.refresh_default_app)
+        self.navigation.currentRowChanged.connect(
+            lambda row: self.refresh_default_app() if row == default_apps_index else None
+        )
+        choose_default = QPushButton(self.tr("Change Default App…"))
+        choose_default.setProperty("role", "primary")
+        choose_default.clicked.connect(self.choose_default_app)
+        defaults_page.addWidget(choose_default, alignment=Qt.AlignmentFlag.AlignRight)
+        defaults_page.addStretch(1)
         idle_page = self.make_page(self.tr("Idle timers"))
         self.idle = label()
         idle_page.addWidget(self.idle)
@@ -174,6 +215,7 @@ class Window(QMainWindow):
         self.idle_values = {}
         self.timer_key.currentIndexChanged.connect(self.select_timer)
         idle_page.addStretch(1)
+        self.layout_page = self.pages.count()
         dock = self.make_page(self.tr("Bar & dock"))
         grid = QGridLayout()
         dock.addLayout(grid)
@@ -264,7 +306,7 @@ class Window(QMainWindow):
         wallpaper_link.clicked.connect(lambda: self.navigation.setCurrentRow(0))
         text_controls.addWidget(wallpaper_link)
         layout_link = QPushButton(self.tr("Bar & dock"))
-        layout_link.clicked.connect(lambda: self.navigation.setCurrentRow(3))
+        layout_link.clicked.connect(lambda: self.navigation.setCurrentRow(self.layout_page))
         text_controls.addWidget(layout_link)
         self.shell_text_preview = ScreenPreview(self.tr("Application launcher"))
         self.shell_text_preview.field_text = self.tr("Search apps and actions")
@@ -936,6 +978,82 @@ class Window(QMainWindow):
     def preview_layout(self, section, key, value):
         self.submit(lambda: self.engine.preview_layout(section, key, value), self.review,
                     self.tr("Checking layout…"))
+
+    def refresh_default_app(self):
+        from .core import attempt
+
+        role = self.default_app_role.currentData()
+        apps = {entry.rsplit(" (", 1)[-1].removesuffix(")"): entry.rsplit(" (", 1)[0]
+                for entry in installed_applications()}
+        by_app = {}
+        if role == "browser":
+            current = attempt("env", "-u", "BROWSER", "XDG_CURRENT_DESKTOP=",
+                              "xdg-settings", "get", "default-web-browser")
+            by_app[apps.get(current, current) or self.tr("No default found")] = []
+        else:
+            formats = {"audio/mpeg": "MP3", "audio/flac": "FLAC", "audio/ogg": "OGG",
+                       "video/mp4": "MP4", "video/webm": "WebM", "video/x-matroska": "MKV",
+                       "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP", "image/gif": "GIF"}
+            for mime_type in role.split():
+                current = attempt("xdg-mime", "query", "default", mime_type)
+                name = apps.get(current, current) or self.tr("No default found")
+                by_app.setdefault(name, [])
+                if mime_type in formats:
+                    by_app[name].append(formats[mime_type])
+        if len(by_app) == 1:
+            name, formats = next(iter(by_app.items()))
+            details = ", ".join(formats)
+        else:
+            name = self.tr("Varies by file type")
+            details = "\n".join(f'{", ".join(formats)} — {app}' for app, formats in by_app.items())
+        self.current_default_app.setText(name)
+        self.default_app_formats.setText(details)
+        self.default_app_formats.setVisible(bool(details))
+        self.default_app_animation.stop()
+        if self.motion:
+            self.default_app_animation.setStartValue(0.35)
+            self.default_app_animation.setEndValue(1.0)
+            self.default_app_animation.start()
+        else:
+            self.default_app_opacity.setOpacity(1.0)
+
+    def choose_default_app(self):
+        from .core import command
+
+        role = self.default_app_role.currentData()
+        mime_types = ("x-scheme-handler/http", "x-scheme-handler/https") if role == "browser" else role.split()
+        apps = installed_applications(mime_types)
+        if not apps:
+            self.status.setText(self.tr("No installed apps are registered for this category."))
+            return
+        choice, accepted = QInputDialog.getItem(
+            self, self.tr("Choose Default App"), self.default_app_role.currentText(),
+            list(apps), editable=False,
+        )
+        if not accepted or choice not in apps:
+            return
+        desktop_id = choice.rsplit(" (", 1)[-1].removesuffix(")")
+
+        def apply_default():
+            config_home = Path(os.environ.get("XDG_CONFIG_HOME") or self.backend.home / ".config")
+            config_home.mkdir(parents=True, exist_ok=True)
+            if role == "browser":
+                settings = ("env", "-u", "BROWSER", "XDG_CURRENT_DESKTOP=", "xdg-settings")
+                command(*settings, "set", "default-web-browser", desktop_id)
+                if command(*settings, "get", "default-web-browser") != desktop_id:
+                    raise ConfigError(self.tr("Could not verify the default browser."))
+            else:
+                for mime_type in role.split():
+                    command("xdg-mime", "default", desktop_id, mime_type)
+                    if command("xdg-mime", "query", "default", mime_type) != desktop_id:
+                        raise ConfigError(f"Could not verify the default for {mime_type}.")
+
+        def saved(_):
+            self.refresh_default_app()
+            self.status.setText(self.tr("Default app saved."))
+
+        self.submit(apply_default, saved,
+                    self.tr("Setting default app…"))
 
     def preview_shortcut(self, combo, description, command, keycode):
         self.submit(lambda: self.engine.preview_binding(combo, description, command, keycode),

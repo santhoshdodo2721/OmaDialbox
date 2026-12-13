@@ -1,111 +1,60 @@
 """The searchable shortcuts page and focused, single-combination capture."""
 
-import ctypes
+from configparser import ConfigParser, Error
+from pathlib import Path
+import os
+import shlex
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QTimer, Signal, Qt
+from PySide6.QtCore import QStandardPaths, QSignalBlocker, QTimer, Signal, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFormLayout, QHeaderView, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QInputDialog, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .shortcuts import action_name, display_combination, edit_restriction, parse_combination, recorded_combination, voice_binding
 
 
-MODIFIERS = (
-    (Qt.KeyboardModifier.ShiftModifier, "SHIFT"),
-    (Qt.KeyboardModifier.ControlModifier, "CTRL"),
-    (Qt.KeyboardModifier.AltModifier, "ALT"),
-    (Qt.KeyboardModifier.MetaModifier, "SUPER"),
-)
-MODIFIER_KEYS = {Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr}
-KEYS = {
-    Qt.Key.Key_Space: "space", Qt.Key.Key_Return: "Return", Qt.Key.Key_Enter: "KP_Enter",
-    Qt.Key.Key_Backspace: "BackSpace", Qt.Key.Key_Delete: "Delete", Qt.Key.Key_Insert: "Insert",
-    Qt.Key.Key_Left: "Left", Qt.Key.Key_Right: "Right", Qt.Key.Key_Down: "Down", Qt.Key.Key_Up: "Up",
-    Qt.Key.Key_PageUp: "Page_Up", Qt.Key.Key_PageDown: "Page_Down", Qt.Key.Key_Home: "Home",
-    Qt.Key.Key_End: "End", Qt.Key.Key_Tab: "Tab", Qt.Key.Key_Backtab: "Tab",
-}
-try:
-    _XKB_NAME = ctypes.CDLL("libxkbcommon.so.0").xkb_keysym_get_name
-    _XKB_NAME.argtypes = (ctypes.c_uint32, ctypes.POINTER(ctypes.c_char), ctypes.c_size_t)
-    _XKB_NAME.restype = ctypes.c_int
-except (OSError, AttributeError):
-    _XKB_NAME = None
-
-
-def key_name(event):
-    key = event.key()
-    if Qt.Key.Key_A <= key <= Qt.Key.Key_Z or Qt.Key.Key_0 <= key <= Qt.Key.Key_9:
-        return chr(key)
-    if Qt.Key.Key_F1 <= key <= Qt.Key.Key_F35:
-        return f"F{key - Qt.Key.Key_F1 + 1}"
-    if key in KEYS:
-        return KEYS[key]
-    if event.nativeVirtualKey() and _XKB_NAME is not None:
-        buffer = ctypes.create_string_buffer(64)
-        if 0 < _XKB_NAME(event.nativeVirtualKey(), buffer, len(buffer)) < len(buffer):
-            return buffer.value.decode("ascii")
-    return ""
+def installed_applications(mime_types=()):
+    apps = {}
+    seen = set()
+    directories = [Path(location) for location in
+                   QStandardPaths.standardLocations(QStandardPaths.StandardLocation.ApplicationsLocation)]
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    directories.extend((data_home / "flatpak/exports/share/applications",
+                        Path("/var/lib/flatpak/exports/share/applications"),
+                        Path("/var/lib/snapd/desktop/applications")))
+    for directory in dict.fromkeys(directories):
+        for path in sorted(directory.rglob("*.desktop")):
+            desktop_id = "-".join(path.relative_to(directory).parts)
+            if desktop_id in seen:
+                continue
+            seen.add(desktop_id)
+            entry = ConfigParser(interpolation=None, strict=False)
+            try:
+                entry.read_string(path.read_text(encoding="utf-8"))
+                app = entry["Desktop Entry"]
+            except (OSError, UnicodeError, Error, KeyError):
+                continue
+            if (app.get("Type") != "Application" or not app.get("Name")
+                    or app.get("Hidden", "").lower() == "true"
+                    or app.get("NoDisplay", "").lower() == "true"):
+                continue
+            desktops = set(os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")) - {""}
+            only = set(app.get("OnlyShowIn", "").split(";")) - {""}
+            excluded = set(app.get("NotShowIn", "").split(";")) - {""}
+            if (only and not desktops.intersection(only)) or desktops.intersection(excluded):
+                continue
+            if mime_types and not set(mime_types).intersection(app.get("MimeType", "").split(";")):
+                continue
+            apps[f'{app["Name"]} ({desktop_id})'] = shlex.join(("gio", "launch", str(path)))
+    return dict(sorted(apps.items(), key=lambda item: item[0].casefold()))
 
 
 class KeyField(QLineEdit):
-    recording_changed = Signal(bool)
-    message = Signal(str)
-
     def __init__(self):
         super().__init__(placeholderText="Super + K", accessibleName="Key combination")
-        self.recording = False
         self.keycode = 0
-        self.textChanged.connect(self.clear_keycode)
-
-    def clear_keycode(self):
-        self.keycode = 0
-
-    def start_recording(self):
-        self.recording = True
-        self.setFocus()
-        self.selectAll()
-        self.recording_changed.emit(True)
-        self.message.emit(self.tr("Press a function key or a combination with Super, Ctrl or Alt. Esc cancels."))
-
-    def stop_recording(self):
-        if self.recording:
-            self.recording = False
-            self.recording_changed.emit(False)
-
-    def focusOutEvent(self, event):
-        self.stop_recording()
-        super().focusOutEvent(event)
-
-    def event(self, event):
-        if self.recording and event.type() == QEvent.Type.ShortcutOverride:
-            event.accept()
-            return True
-        return super().event(event)
-
-    def keyPressEvent(self, event):
-        if not self.recording:
-            super().keyPressEvent(event)
-            return
-        event.accept()
-        if event.key() == Qt.Key.Key_Escape:
-            self.stop_recording()
-            self.message.emit(self.tr("Recording canceled."))
-            return
-        if event.isAutoRepeat() or event.key() in MODIFIER_KEYS:
-            return
-        key = key_name(event)
-        combo = " + ".join([*(name for modifier, name in MODIFIERS if event.modifiers() & modifier), key])
-        try:
-            parse_combination(combo)
-        except ValueError as exc:
-            self.message.emit(str(exc))
-            return
-        self.setText(combo)
-        self.keycode = event.nativeScanCode()
-        self.stop_recording()
-        self.message.emit(self.tr("Combination recorded. Choose an action, then review."))
 
     def combination(self):
         parts = [part.strip() for part in self.text().split("+")]
@@ -163,30 +112,29 @@ class ShortcutEditor(QWidget):
         layout.addWidget(self.edit_context)
         form = QFormLayout()
         layout.addLayout(form)
-        keys = QHBoxLayout()
         self.key_field = KeyField()
-        keys.addWidget(self.key_field, 1)
-        self.record = QPushButton(self.tr("Record keys"))
-        keys.addWidget(self.record)
-        self.record.clicked.connect(self.key_field.start_recording)
-        self.key_field.recording_changed.connect(
-            lambda recording: self.record.setText(self.tr("Listening…") if recording else self.tr("Record keys"))
-        )
         key_label = QLabel(self.tr("Shortcut"))
         key_label.setBuddy(self.key_field)
-        form.addRow(key_label, keys)
+        form.addRow(key_label, self.key_field)
         self.actions = QComboBox()
         for title, cmd in (
             (self.tr("Custom command"), ""),
             (self.tr("Open terminal"), "omarchy launch terminal"),
-            (self.tr("Open browser"), "omarchy launch browser"),
+            (self.tr("Open default browser"), "omarchy launch browser"),
+            (self.tr("Open Zen Browser"), "gtk-launch zen.desktop"),
+            (self.tr("Open Brave Browser"), "gtk-launch brave-browser.desktop"),
             (self.tr("Open browser privately"), "omarchy-launch-browser --private"),
             (self.tr("Open file manager"), "omarchy-launch-nautilus"),
             (self.tr("Open home folder"), 'xdg-open "$HOME"'),
             (self.tr("Lock screen"), "omarchy system lock"),
         ):
             self.actions.addItem(title, cmd)
-        form.addRow(self.tr("Action"), self.actions)
+        action_row = QHBoxLayout()
+        action_row.addWidget(self.actions, 1)
+        self.app_picker = QPushButton(self.tr("Choose Installed App…"))
+        self.app_picker.clicked.connect(self.choose_application)
+        action_row.addWidget(self.app_picker)
+        form.addRow(self.tr("Action"), action_row)
         self.name = QLineEdit(placeholderText=self.tr("Example: Open notes"))
         self.command = QLineEdit(placeholderText=self.tr("Example: omarchy launch terminal"))
         form.addRow(self.tr("Name"), self.name)
@@ -194,6 +142,9 @@ class ShortcutEditor(QWidget):
         self.actions.currentIndexChanged.connect(self.select_action)
 
         buttons = QHBoxLayout()
+        self.new_shortcut = QPushButton(self.tr("New shortcut"))
+        self.new_shortcut.clicked.connect(self.start_new)
+        buttons.addWidget(self.new_shortcut)
         self.change_key = QPushButton(self.tr("Edit"))
         self.change_key.clicked.connect(lambda: self.edit_row(self.table.currentRow()))
         buttons.addWidget(self.change_key)
@@ -205,7 +156,7 @@ class ShortcutEditor(QWidget):
         self.remove.clicked.connect(self.review_remove)
         buttons.addWidget(self.remove)
         buttons.addStretch(1)
-        self.review = QPushButton(self.tr("Apply changes"))
+        self.review = QPushButton(self.tr("Apply Shortcut"))
         self.review.setProperty("role", "primary")
         self.review.clicked.connect(self.review_save)
         buttons.addWidget(self.review)
@@ -215,7 +166,6 @@ class ShortcutEditor(QWidget):
         self.note.setWordWrap(True)
         self.note.setProperty("role", "quiet")
         layout.addWidget(self.note)
-        self.key_field.message.connect(self.note.setText)
         self.key_field.textChanged.connect(self.update_buttons)
         self.table.itemSelectionChanged.connect(self.update_buttons)
         self.update_buttons()
@@ -231,7 +181,7 @@ class ShortcutEditor(QWidget):
         elif not writable:
             message = self.tr("This configuration does not load the supported Omarchy Lua bindings file.")
         else:
-            message = self.tr("Select an existing shortcut, then click Edit below.")
+            message = self.tr("Create a new shortcut, or select an existing one to edit.")
         self.note.setText(message)
 
     def populate(self):
@@ -277,6 +227,8 @@ class ShortcutEditor(QWidget):
 
     def update_buttons(self):
         self.review.setEnabled(self.writable)
+        self.new_shortcut.setEnabled(self.writable)
+        self.app_picker.setEnabled(self.writable)
         selected = bool(self.table.selectedItems()) and self.writable
         self.change_key.setEnabled(selected)
         try:
@@ -288,9 +240,12 @@ class ShortcutEditor(QWidget):
     def finish_move(self):
         if not self.move_from:
             return
-        self.key_field.stop_recording()
+        self.start_new()
+
+    def start_new(self):
         self.move_from = ""
         self.original_binding = None
+        self.table.clearSelection()
         self.cancel_edit.hide()
         self.edit_context.hide()
         self.key_field.clear()
@@ -298,8 +253,10 @@ class ShortcutEditor(QWidget):
         self.name.clear()
         self.command.clear()
         self.command.setPlaceholderText(self.tr("Example: omarchy launch terminal"))
+        self.review.setText(self.tr("Apply Shortcut"))
         self.update_buttons()
-        self.note.setText(self.tr("Select an existing shortcut, then click Edit below."))
+        self.note.setText(self.tr("Type a combination such as Super + K, then choose an action."))
+        self.key_field.setFocus()
 
     def edit_row(self, row):
         if not self.writable:
@@ -332,6 +289,7 @@ class ShortcutEditor(QWidget):
         self.name.setText(action_name(bind))
         self.command.setText(command)
         self.cancel_edit.show()
+        self.review.setText(self.tr("Review changes"))
         self.edit_context.setText(self.tr("Editing %1  ·  Current keys %2")
                                   .replace("%1", action_name(bind)).replace("%2", origin))
         self.edit_context.show()
@@ -339,16 +297,43 @@ class ShortcutEditor(QWidget):
         self.key_field.setFocus()
         self.key_field.selectAll()
         if command:
-            self.note.setText(self.tr("Change any field, then choose Apply changes to review."))
+            self.note.setText(self.tr("Change any field, then choose Review changes."))
         else:
             self.command.setPlaceholderText(self.tr("Enter a replacement command"))
             self.note.setText(self.tr("This action is defined in Hyprland Lua. Enter a command or choose an action to replace it."))
         self.update_buttons()
 
+    def choose_application(self):
+        apps = installed_applications()
+        if not apps:
+            self.note.setText(self.tr("No installed desktop apps were found."))
+            return
+        choice, accepted = QInputDialog.getItem(
+            self, self.tr("Choose Installed App"), self.tr("Application"),
+            list(apps), editable=False,
+        )
+        if accepted and choice in apps:
+            desktop_id = choice.rsplit(" (", 1)[-1].removesuffix(")")
+            preset = self.actions.findData(shlex.join(("gtk-launch", desktop_id)))
+            if preset >= 0:
+                self.actions.setCurrentIndex(preset)
+                self.select_action(preset)
+            else:
+                self.actions.setCurrentIndex(0)
+                self.name.setText(choice.rsplit(" (", 1)[0])
+                self.command.setText(apps[choice])
+            self.key_field.setFocus()
+
     def select_action(self, index):
         if index > 0:
             self.name.setText(self.actions.currentText())
-            self.command.setText(self.actions.currentData())
+            command = self.actions.currentData()
+            self.command.setText(command)
+            if not self.move_from and not self.key_field.text().strip():
+                suggested = {"gtk-launch zen.desktop": "SUPER + Z",
+                             "gtk-launch brave-browser.desktop": "SUPER + B"}.get(command)
+                if suggested:
+                    self.key_field.setText(suggested)
 
     def review_save(self):
         try:

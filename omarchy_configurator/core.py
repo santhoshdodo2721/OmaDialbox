@@ -55,7 +55,10 @@ CATALOG = (
             "Omarchy shell", "Omarchy 4.x on x86-64 with shell.json v1",
             "Shell idle status and on-disk readback", reload=True),
 )
-MEDIA = frozenset(".jpg .jpeg .png .webp .mp4 .m4v .mov .webm .mkv .avi".split())
+IMAGES = frozenset(".jpg .jpeg .png .gif .bmp .webp".split())
+VIDEOS = frozenset(".mp4 .m4v .mov .webm .mkv .avi".split())
+MEDIA = IMAGES | VIDEOS
+MEDIA_DEMUXERS = "image2,jpeg_pipe,png_pipe,gif,bmp_pipe,webp_pipe,mov,matroska,webm,avi"
 WALLPAPER = CATALOG[0].id
 POSITIONS = ("top", "bottom", "left", "right")
 
@@ -93,13 +96,13 @@ def json_command(*args):
 
 def parse(text, folders):
     match = re.fullmatch(
-        r"(?:set|change)\s+(?:my\s+|the\s+)?(?:wallpaper|background)\s+to\s+(.+)",
+        r"(?:set|change)\s+(?:my\s+|the\s+)?(?:wallpaper|background)\s+to\s*(.*)",
         text.strip(), re.IGNORECASE,
     )
     if not match:
         raise ConfigError('Try “Set my wallpaper to mountains.jpg”.')
     name = match[1].strip()
-    if (name[0] in "\"'`") and name[-1] == name[0]:
+    if name and (name[0] in "\"'`") and name[-1] == name[0]:
         name = name[1:-1]
     if not name or "\x00" in name:
         raise ConfigError("Enter a wallpaper filename.")
@@ -876,11 +879,13 @@ class Recovery:
         if source.suffix.lower() not in MEDIA or not source.is_file():
             raise ConfigError("Choose a supported image or video file.")
         value = Wallpaper("", digest(source), source.suffix.lower())
-        if not attempt("ffprobe", "-v", "error", "-protocol_whitelist", "file",
-                       "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe,mov,matroska,webm,avi",
-                       "-select_streams", "v:0", "-show_entries", "stream=codec_name",
-                       "-of", "csv=p=0", str(source)):
-            raise ConfigError("Could not read the wallpaper media with ffprobe.")
+        try:
+            command("ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+                    "-format_whitelist", MEDIA_DEMUXERS, "-i", str(source),
+                    "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-")
+        except (OSError, subprocess.TimeoutExpired, ConfigError) as exc:
+            reason = str(exc).splitlines()[0] if str(exc).strip() else "No readable image or video frame."
+            raise ConfigError(f"Could not decode wallpaper media: {reason}") from exc
         after = Wallpaper(str(self.media(value)), value.digest, value.suffix)
         return Plan(self.backend.read(), after, self.backend.theme(), self.backend.version, "Apply",
                     source, self.backend.live())

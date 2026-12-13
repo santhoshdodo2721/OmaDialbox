@@ -1,4 +1,6 @@
 import os
+import shutil
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -6,8 +8,8 @@ import sys
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtGui import QImage, QPalette
+from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton
 from omarchy_configurator.greeter import LOCK_PRESETS, PALETTES
 from omarchy_configurator.motion import APPEARANCE_PRESETS, application_palette, contrast_ratio, stylesheet
 
@@ -33,6 +35,65 @@ def test_dialog_palette_remains_readable(app, mode, accent):
             assert contrast_ratio(palette.color(group, text), palette.color(group, surface)) >= 4.5
     assert "{focus}" not in app.styleSheet()
     dialog.deleteLater()
+
+
+def test_video_wallpaper_preview_and_switch(app, tmp_path):
+    if not all(shutil.which(name) for name in ("ffmpeg", "ffmpegthumbnailer")):
+        pytest.skip("Omarchy media thumbnail tools are required")
+    from omarchy_configurator.motion import WallpaperView
+    video = tmp_path / "wallpaper.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=blue:s=32x24:d=1", "-c:v", "mpeg4", "-y", str(video)], check=True)
+    view = WallpaperView()
+    view.show_media(str(video))
+    deadline = time.monotonic() + 5
+    while view.thumbnail_process is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    assert view.thumbnail_process is None
+    assert not view.current.isNull()
+    assert view.thumbnail_path is None
+    view.deleteLater()
+
+
+def test_small_wallpaper_preview_keeps_source_size(app, tmp_path):
+    from omarchy_configurator.motion import WallpaperView
+    image = QImage(70, 35, QImage.Format.Format_RGB32)
+    image.fill(0xff336699)
+    path = tmp_path / "small.jpg"
+    assert image.save(str(path))
+    view = WallpaperView()
+    view.show_media(str(path))
+    assert (view.current.width(), view.current.height()) == (70, 35)
+    view.deleteLater()
+
+
+def test_new_shortcut_action_clears_edit_mode(app):
+    from omarchy_configurator.shortcut_editor import ShortcutEditor
+    editor = ShortcutEditor()
+    editor.writable = True
+    editor.update_buttons()
+    assert editor.new_shortcut.isEnabled()
+    assert all(button.text() != "Record keys" for button in editor.findChildren(QPushButton))
+    editor.move_from = "SUPER + K"
+    editor.key_field.setText("SUPER + J")
+    editor.name.setText("Old action")
+    editor.command.setText("old-command")
+    editor.cancel_edit.show()
+    editor.new_shortcut.click()
+    assert editor.move_from == ""
+    assert editor.key_field.text() == ""
+    assert editor.name.text() == ""
+    assert editor.command.text() == ""
+    assert editor.review.text() == "Apply Shortcut"
+    requests = []
+    editor.review_requested.connect(lambda *args: requests.append(args))
+    editor.key_field.setText("SUPER + J")
+    editor.name.setText("Open notes")
+    editor.command.setText("notes-app")
+    editor.review.click()
+    assert requests == [("SUPER + J", "Open notes", "notes-app", 0)]
+    editor.deleteLater()
 
 
 def test_lock_and_login_presets_have_readable_text():
