@@ -4,6 +4,8 @@
 
 ![Animated walkthrough showing first-launch theme and bar placement, the default and installed plugin views, and a switch to the Paper theme](docs/walkthrough.gif)
 
+[View the static setup screenshot](docs/images/first-launch.png) if you prefer not to watch the animation.
+
 Type `OmaDialbox` to open the desktop app after installing it. You can also open **OmaDialbox** from the application launcher.
 
 OmaDialbox lets you review, apply, and verify wallpaper, idle timer, shortcut, and bar and dock layout changes. Use the visual controls or enter a request such as `Set my wallpaper to "mountains.jpg"`, `Lock after five minutes`, or `Move the dock to the left`. The layout preview animates before you commit. Use **Reduce motion** to turn off transitions.
