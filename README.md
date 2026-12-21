@@ -156,6 +156,8 @@ omarchy bar move santhoshdodo2721.omadialbox --section left
 omarchy plugin update santhoshdodo2721.omadialbox
 ```
 
+`omarchy plugin update` updates the bar widget, not the desktop app it opens. To update the app, use the instructions for your [npm](#npm) or [Arch package](#arch-package) installation. Check the app version with `OmaDialbox --version`, or `npm exec -- OmaDialbox --version` from the installation directory for a local npm install.
+
 ### Disable or remove the plugin
 
 Disable the icon while keeping the plugin installed:
